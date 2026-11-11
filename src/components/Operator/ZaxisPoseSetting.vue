@@ -68,9 +68,13 @@ export default {
     }
   },
   mounted() {
-    bus.on('/z_axis_position', (pose) => {
+    this.onZAxisPositionChanged = (pose) => {
       this.current_pose = pose
-    })
+    }
+    bus.on('/z_axis_position', this.onZAxisPositionChanged)
+  },
+  beforeUnmount() {
+    bus.off('/z_axis_position', this.onZAxisPositionChanged)
   },
 }
 </script>

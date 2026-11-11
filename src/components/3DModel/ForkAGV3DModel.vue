@@ -172,10 +172,11 @@ export default {
       renderer.render(scene, camera);
 
       const controls = new OrbitControls(camera, renderer.domElement)
-      controls.addEventListener('change', () => {
+      this.controlsChangeHandler = () => {
         renderer.render(scene, camera)
-
-      })
+      }
+      controls.addEventListener('change', this.controlsChangeHandler)
+      this.controls = controls
       scene.background = new THREE.Color(0xFFFFFF);
       scene.rotation.z = Math.PI / 3;
       scene.position.y = 160;
@@ -185,7 +186,7 @@ export default {
       this.renderer = renderer;
       this.camera = camera;
       var Animate = () => {
-        requestAnimationFrame(Animate)
+        this.animationFrameId = requestAnimationFrame(Animate)
         this.carrierMesh.visible = this.isCarrierExist;
         renderer.render(scene, camera);
       }
@@ -197,6 +198,45 @@ export default {
     ForkPositionChange() {
 
     },
+    onZAxisDriverStateChanged(driver_state) {
+      this.DriverState = driver_state;
+    },
+    /** 停止渲染迴圈並釋放 WebGL / geometry / material 資源 */
+    Dispose3DModel() {
+      if (this.animationFrameId) {
+        cancelAnimationFrame(this.animationFrameId);
+        this.animationFrameId = null;
+      }
+      if (this.forkPositionTimer) {
+        clearInterval(this.forkPositionTimer);
+        this.forkPositionTimer = null;
+      }
+      if (this.controls) {
+        this.controls.removeEventListener('change', this.controlsChangeHandler);
+        this.controls.dispose();
+        this.controls = null;
+      }
+      if (this.scene) {
+        this.scene.traverse((object) => {
+          if (object.geometry) {
+            object.geometry.dispose();
+          }
+          if (object.material) {
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            materials.forEach(material => material.dispose());
+          }
+        });
+        this.scene.clear();
+        this.scene = null;
+      }
+      if (this.renderer) {
+        this.renderer.dispose();
+        this.renderer.forceContextLoss();
+        this.renderer.domElement?.remove();
+        this.renderer = null;
+      }
+      this.camera = null;
+    },
     LoadAGVStlModel(screen) {
       const loader = new STLLoader();
       loader.load('/submarine_agv_model.STL', function (geometry) {
@@ -207,17 +247,21 @@ export default {
     }
   },
   mounted() {
-    bus.on('/zaxis_driver_state', (driver_state) => {
-      this.DriverState = driver_state;
-    })
+    bus.on('/zaxis_driver_state', this.onZAxisDriverStateChanged)
     var domElement = this.Init3DModel();
     document.getElementById('my-three')?.appendChild(domElement)
 
-    setInterval(() => {
+    this.forkPositionTimer = setInterval(() => {
+      if (!this.scene)
+        return;
       this.forkMesh.position.z = this.ZAxisHeight + 20;
       this.carrierMesh.position.z = this.ZAxisHeight + 20 + (this.CarrierHeight / 2) + (this.ForkDepth / 2);
     }, 100);
 
+  },
+  beforeUnmount() {
+    bus.off('/zaxis_driver_state', this.onZAxisDriverStateChanged)
+    this.Dispose3DModel();
   },
 }
 </script>

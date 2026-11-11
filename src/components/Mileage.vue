@@ -23,10 +23,16 @@ export default {
       return Number.isFinite(value) ? value.toFixed(2) : '0.00'
     },
   },
-  mounted() {
-    bus.on('/mileage', (data) => {
+  methods: {
+    onMileageChanged(data) {
       this.val = data
-    })
+    },
+  },
+  mounted() {
+    bus.on('/mileage', this.onMileageChanged)
+  },
+  beforeUnmount() {
+    bus.off('/mileage', this.onMileageChanged)
   },
 }
 </script>

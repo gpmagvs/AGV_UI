@@ -37,10 +37,14 @@ export default {
       qrCodeValue: ""
     }
   },
+  beforeUnmount() {
+    bus.off('remove_cst', this.onCstRemoved)
+  },
   mounted() {
-    bus.on('remove_cst', () => {
+    this.onCstRemoved = () => {
       this.qrCodeValue = '';
-    })
+    }
+    bus.on('remove_cst', this.onCstRemoved)
     // setInterval(() => {
     //   this.fetchImage();
     // }, 1000);;

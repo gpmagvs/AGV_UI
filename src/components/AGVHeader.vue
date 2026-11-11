@@ -343,8 +343,7 @@ export default {
     document.addEventListener('fullscreenchange', this.handleFullscreenChange);
   },
   beforeUnmount() {
-    //document.removeEventListener('fullscreenchange', this.handleFullscreenChange);
-
+    document.removeEventListener('fullscreenchange', this.handleFullscreenChange);
   },
   props: {
     IsBackendDisconnected: {

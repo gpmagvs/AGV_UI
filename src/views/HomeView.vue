@@ -291,11 +291,11 @@ export default {
   },
   mounted() {
 
-    setInterval(() => {
+    this.clockTimer = setInterval(() => {
       this.time = moment(Date.now()).format('yyyy/MM/DD HH:mm:ss');
 
     }, 1000);
-    setInterval(() => {
+    this.agvPositionPublishTimer = setInterval(() => {
       bus.emit('/agv_position', {
         AGV_Name: this.VMSData.CarName,
         Current_Tag: this.VMSData.Tag,
@@ -308,7 +308,7 @@ export default {
 
     }, 200);
 
-    setTimeout(() => {
+    this.initTimer = setTimeout(() => {
       this.header_show = true;
       var handlerDataChanged = () => {
         this.back_end_server_err = false;
@@ -323,7 +323,7 @@ export default {
         this.AGVPoseErrorHandler();
         this.BusPublishDataOut();
       }
-      watch(() => this.VMSData, (new_data, old_data) => {
+      this.stopVMSDataWatch = watch(() => this.VMSData, (new_data, old_data) => {
         if (!new_data)
           return;
         handlerDataChanged();
@@ -331,19 +331,28 @@ export default {
         immediate: true,
         deep: true,
       })
-      bus.on('ws_disconnect', () => {
+      this.onWsDisconnect = () => {
         this.back_end_server_err = true;
         this.back_end_server_connecting = true;
-      })
-      bus.on('local-task-view-shown', () => {
+      }
+      this.onLocalTaskViewShown = () => {
         handlerDataChanged();
-      })
+      }
+      bus.on('ws_disconnect', this.onWsDisconnect)
+      bus.on('local-task-view-shown', this.onLocalTaskViewShown)
     }, 100);
 
 
   },
-  destroyed() {
-    alert('destroy')
+  beforeUnmount() {
+    clearInterval(this.clockTimer);
+    clearInterval(this.agvPositionPublishTimer);
+    clearTimeout(this.initTimer);
+    this.stopVMSDataWatch?.();
+    if (this.onWsDisconnect)
+      bus.off('ws_disconnect', this.onWsDisconnect);
+    if (this.onLocalTaskViewShown)
+      bus.off('local-task-view-shown', this.onLocalTaskViewShown);
     if (this.ws) {
       this.ws.Close();
     }

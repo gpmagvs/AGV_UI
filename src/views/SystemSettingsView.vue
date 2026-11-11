@@ -995,8 +995,11 @@ export default {
       }
     }
   },
+  beforeUnmount() {
+    bus.off('show-settings', this.onShowSettings)
+  },
   mounted() {
-    bus.on('show-settings', async (payload) => {
+    this.onShowSettings = async (payload) => {
       const tabIndex = typeof payload === 'object' && payload !== null ? payload.tab : payload
       const scrollTo = typeof payload === 'object' && payload !== null ? payload.scrollTo : null
 
@@ -1071,7 +1074,8 @@ export default {
         }
       }, 1000);
 
-    })
+    }
+    bus.on('show-settings', this.onShowSettings)
   },
   methods: {
     async HandleReloadMapBtnClick() {

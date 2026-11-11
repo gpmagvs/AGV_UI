@@ -8,9 +8,10 @@ class WebSocketHelp {
     this.closed_actived = false
     this.previousWsState = WebSocket.CLOSED
     this.connected = false;
-    bus.on('/ws_force_close', () => {
+    this.onForceClose = () => {
       this.Close()
-    })
+    }
+    bus.on('/ws_force_close', this.onForceClose)
 
     if (ws_path.startsWith('/')) {
       ws_path = ws_path.substr(1)
@@ -46,6 +47,7 @@ class WebSocketHelp {
 
   Close() {
     this.closed_actived = true
+    bus.off('/ws_force_close', this.onForceClose)
     clearInterval(this.alive_check_timer)
     if (this.wssocket) {
       this.wssocket.close()

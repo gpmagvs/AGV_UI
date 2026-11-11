@@ -260,9 +260,12 @@ export default {
     }
   },
   mounted() {
-    setInterval(() => {
+    this.systemTimeTimer = setInterval(() => {
       this.SystemTime = moment(Date.now()).format('yyyy-MM-DD HH:mm:ss')
-    }, 1000);;
+    }, 1000);
+  },
+  beforeUnmount() {
+    clearInterval(this.systemTimeTimer);
   },
 }
 </script>

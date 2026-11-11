@@ -135,9 +135,13 @@ export default {
     }
   },
   mounted() {
-    bus.on('/vms_data', (vms_data) => {
+    this.onVmsDataChanged = (vms_data) => {
       this.vms_data = vms_data
-    });
+    }
+    bus.on('/vms_data', this.onVmsDataChanged);
+  },
+  beforeUnmount() {
+    bus.off('/vms_data', this.onVmsDataChanged);
   },
 }
 </script>

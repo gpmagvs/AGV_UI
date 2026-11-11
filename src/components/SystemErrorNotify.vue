@@ -14,7 +14,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import bus from '@/event-bus.js'
 const isShow = ref(false);
 const sysMessage = ref('');
@@ -22,16 +22,22 @@ const isDiskUsageError = ref(false);
 const close = () => {
   isShow.value = false
 }
+const onVehicleError = (message) => {
+  isShow.value = true
+  sysMessage.value = message
+}
+const onDiskUsageError = (message) => {
+  isShow.value = true
+  sysMessage.value = message
+  isDiskUsageError.value = true
+}
 onMounted(() => {
-  bus.on('VehicleError', (message) => {
-    isShow.value = true
-    sysMessage.value = message
-  })
-  bus.on('DiskUsageError', (message) => {
-    isShow.value = true
-    sysMessage.value = message
-    isDiskUsageError.value = true
-  })
+  bus.on('VehicleError', onVehicleError)
+  bus.on('DiskUsageError', onDiskUsageError)
+})
+onUnmounted(() => {
+  bus.off('VehicleError', onVehicleError)
+  bus.off('DiskUsageError', onDiskUsageError)
 })
 </script>
 

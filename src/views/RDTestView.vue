@@ -220,10 +220,15 @@ export default {
       return RDTestDataStore.getters.testData.move_test.state
     }
   },
+  beforeUnmount() {
+    clearInterval(this.timer)
+    bus.off('/z_axis_position', this.onZAxisPositionChanged)
+  },
   mounted() {
-    bus.on('/z_axis_position', (pose) => {
+    this.onZAxisPositionChanged = (pose) => {
       this.current_pose = pose
-    })
+    }
+    bus.on('/z_axis_position', this.onZAxisPositionChanged)
     var options_stored = localStorage.getItem('fork-test-options');
     if (options_stored) {
       this.option = JSON.parse(options_stored);

@@ -16,17 +16,21 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import bus from '@/event-bus.js'
 import { ElMessage } from 'element-plus'
 const isShow = ref(false);
 const exceptionMessage = ref({ message: '', stacktrace: '' });
 const currentTime = ref(new Date().toLocaleString())
+const onBackendExceptionMessage = (obj = { message: '', stacktrace: '' }) => {
+    isShow.value = true
+    exceptionMessage.value = obj
+}
 onMounted(() => {
-    bus.on('BackendExceptionMessage', (obj = { message: '', stacktrace: '' }) => {
-        isShow.value = true
-        exceptionMessage.value = obj
-    })
+    bus.on('BackendExceptionMessage', onBackendExceptionMessage)
+})
+onUnmounted(() => {
+    bus.off('BackendExceptionMessage', onBackendExceptionMessage)
 })
 const copyStacktrace = () => {
     navigator.clipboard.writeText(exceptionMessage.value.stacktrace)

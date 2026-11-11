@@ -79,7 +79,7 @@ export default {
     methods: {
         animation() {
             var dotNum = 0;
-            setInterval(() => {
+            this.dotAnimationTimer = setInterval(() => {
                 this.dot_animation_str += '.'
                 dotNum += 1;
                 if (dotNum > 2) {
@@ -110,6 +110,10 @@ export default {
     },
     mounted() {
         this.animation();
+    },
+    beforeUnmount() {
+        clearInterval(this.dotAnimationTimer);
+        clearInterval(this.alarmsShowInterval);
     },
     watch: {
         IsAGVDown: {

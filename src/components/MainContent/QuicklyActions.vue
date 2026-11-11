@@ -219,7 +219,7 @@ export default {
     this.updateOverflowLevel()
     window.addEventListener('resize', this.updateOverflowLevel)
 
-    setTimeout(() => {
+    this.settingsSyncTimer = setTimeout(() => {
       if (!SystemSettingsStore.state.IsSettingsLoaded) {
         this.$swal.fire(
           {
@@ -237,7 +237,7 @@ export default {
         this.settingsStored = SystemSettingsStore.state.Settings
       }
     }, 5000);
-    bus.on('ParameterChanged', (param) => {
+    this.onParameterChanged = (param) => {
       if (this.cstIdRead != param.CST_READER_TRIGGER) {
         this.cstIdRead = param.CST_READER_TRIGGER;
         ElNotification.success({
@@ -246,10 +246,13 @@ export default {
           type: 'success'
         });
       }
-    })
+    }
+    bus.on('ParameterChanged', this.onParameterChanged)
   },
   beforeUnmount() {
     window.removeEventListener('resize', this.updateOverflowLevel)
+    clearTimeout(this.settingsSyncTimer)
+    bus.off('ParameterChanged', this.onParameterChanged)
     if (this.saveSettingsTimeout) {
       clearTimeout(this.saveSettingsTimeout)
     }

@@ -88,8 +88,7 @@ export default {
       //this.$refs.upload.clearFiles();
     },
     UnSubscribeConnectionStatus() {
-      bus.off("hub-reconnecting", this.ShowUpdatingSwal());
-      bus.off("hub-connected", this.ShowUpdateSuccessSwal());
+      bus.off("hub-connected", this.ShowUpdateSuccessSwal);
     },
     ShowUpdatingSwal() {
       this.$swal.fire(
@@ -116,10 +115,14 @@ export default {
     },
     SubscribeConnectionStatus() {
       //bus.on("hub-reconnecting", () => this.ShowUpdatingSwal())
-      bus.on("hub-connected", () => this.ShowUpdateSuccessSwal())
+      bus.off("hub-connected", this.ShowUpdateSuccessSwal)
+      bus.on("hub-connected", this.ShowUpdateSuccessSwal)
     }
   },
   mounted() {
+  },
+  beforeUnmount() {
+    this.UnSubscribeConnectionStatus();
   },
 }
 </script>

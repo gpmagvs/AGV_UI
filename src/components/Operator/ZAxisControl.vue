@@ -432,9 +432,10 @@ export default {
     }
   },
   created() {
-    bus.on('open-fork-teach-table', () => {
-      this.ShowTeachView();
-    });
+    bus.on('open-fork-teach-table', this.ShowTeachView);
+  },
+  beforeUnmount() {
+    bus.off('open-fork-teach-table', this.ShowTeachView);
   }
 }
 </script>
