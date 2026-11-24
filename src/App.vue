@@ -299,7 +299,7 @@ __    \`--.__    \`--._  \`-._ \`-. \`. \\:/ .' .-' _.-'  _.--'    __.--'    __
         showCancelButton: true, // 顯示取消按鈕
         cancelButtonText: '完成確認', // 取消按鈕文本
         cancelButtonClass: 'bg-primary text-light',
-        allowOutsideClick: true, // 禁止點擊遮罩關閉對話框
+        allowOutsideClick: false, // 禁止點擊遮罩關閉對話框
         didOpen: () => {
           this.$swal.showLoading();
           const timer = this.$swal.getPopup().querySelector("b");
