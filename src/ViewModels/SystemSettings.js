@@ -52,6 +52,19 @@ class SystemSettings {
         this.VehielLength = 145;
         this.VehicleHeight = 200;
         this.VehicleWidth = 90;
+        this.Vda5050Capability = {
+            HeightMaxCm: 250,
+            SpeedMin: 0,
+            SpeedMax: 1,
+            AccelerationMax: 0.5,
+            DecelerationMax: 0.5,
+            MaxLoadMassKg: 0,
+            AgvKinematic: 'DIFF',
+            AgvClass: 'CARRIER',
+            LocalizationType: 'NATURAL',
+            NavigationType: 'AUTONOMOUS',
+            LoadPosition: 'default'
+        };
         this.ModuleInfoTopicRevHandlePeriod = 0;
         this.ModuleInfoTopicRevQueueSize = 1;
         this.AGVsMessageEncoding = "UTF-8";

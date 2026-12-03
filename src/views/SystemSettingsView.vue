@@ -47,6 +47,60 @@
                   <span class="mx-2">cm</span>
                 </el-form-item>
 
+                <div class="text-start w-100 border-bottom mb-2" v-if="settings.Vda5050Capability">
+                  <b>{{ $t('settings.vda5050_capability') }}</b>
+                </div>
+                <template v-if="settings.Vda5050Capability">
+                  <el-form-item :label="$t('settings.vda_height_max')">
+                    <el-input-number size="small" :step="1" :precision="0" :min="1" :max="2000"
+                      @change="HandleParamChanged" v-model="settings.Vda5050Capability.HeightMaxCm"></el-input-number>
+                    <span class="mx-2">cm</span>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_speed_min')">
+                    <el-input-number size="small" :step="0.1" :precision="2" :min="0" :max="10"
+                      @change="HandleParamChanged" v-model="settings.Vda5050Capability.SpeedMin"></el-input-number>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_speed_max')">
+                    <el-input-number size="small" :step="0.1" :precision="2" :min="0" :max="10"
+                      @change="HandleParamChanged" v-model="settings.Vda5050Capability.SpeedMax"></el-input-number>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_accel')">
+                    <el-input-number size="small" :step="0.1" :precision="2" :min="0" :max="10"
+                      @change="HandleParamChanged" v-model="settings.Vda5050Capability.AccelerationMax"></el-input-number>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_decel')">
+                    <el-input-number size="small" :step="0.1" :precision="2" :min="0" :max="10"
+                      @change="HandleParamChanged" v-model="settings.Vda5050Capability.DecelerationMax"></el-input-number>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_max_load')">
+                    <el-input-number size="small" :step="10" :precision="0" :min="0" :max="100000"
+                      @change="HandleParamChanged" v-model="settings.Vda5050Capability.MaxLoadMassKg"></el-input-number>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_kinematic')">
+                    <el-select size="small" @change="HandleParamChanged" v-model="settings.Vda5050Capability.AgvKinematic">
+                      <el-option v-for="item in vdaKinematicOptions" :key="item" :label="item" :value="item"></el-option>
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_class')">
+                    <el-select size="small" @change="HandleParamChanged" v-model="settings.Vda5050Capability.AgvClass">
+                      <el-option v-for="item in vdaClassOptions" :key="item" :label="item" :value="item"></el-option>
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_localization')">
+                    <el-select size="small" @change="HandleParamChanged" v-model="settings.Vda5050Capability.LocalizationType">
+                      <el-option v-for="item in vdaLocalizationOptions" :key="item" :label="item" :value="item"></el-option>
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_navigation')">
+                    <el-select size="small" @change="HandleParamChanged" v-model="settings.Vda5050Capability.NavigationType">
+                      <el-option v-for="item in vdaNavigationOptions" :key="item" :label="item" :value="item"></el-option>
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.vda_load_position')">
+                    <el-input size="small" @change="HandleParamChanged" v-model="settings.Vda5050Capability.LoadPosition"></el-input>
+                  </el-form-item>
+                </template>
+
                 <div class="text-start w-100 border-bottom mb-2">
                   <b>PC 帳號</b>
                 </div>
@@ -896,6 +950,10 @@ export default {
       version_list_drawer_show: false,
       selected_tab: '0',
       settings: new SystemSettings(),
+      vdaKinematicOptions: ['DIFF', 'OMNI', 'THREEWHEEL'],
+      vdaClassOptions: ['FORKLIFT', 'CONVEYOR', 'TUGGER', 'CARRIER'],
+      vdaLocalizationOptions: ['NATURAL', 'REFLECTOR', 'RFID', 'DMC', 'SPOT', 'GRID'],
+      vdaNavigationOptions: ['PHYSICAL_LINE_GUIDED', 'VIRTUAL_LINE_GUIDED', 'AUTONOMOUS'],
       normal_stations: [],
       saveSettingsTimeout: null,
       alarm_table: [new AlarmCodeModel()],
@@ -1018,6 +1076,7 @@ export default {
               this.MergeMissingForkAgvDefaults();
               this.MergeMissingManualControlDefaults();
               this.MergeMissingActionMusicDelayDefaults();
+              this.MergeMissingVda5050CapabilityDefaults();
               if (tabIndex != null && tabIndex !== '')
                 this.selected_tab = String(tabIndex);
               this.loading = false;
@@ -1306,6 +1365,7 @@ export default {
               this.MergeMissingForkAgvDefaults();
               this.MergeMissingManualControlDefaults();
               this.MergeMissingActionMusicDelayDefaults();
+              this.MergeMissingVda5050CapabilityDefaults();
             }
           }, 500);
           this.$swal.fire({
@@ -1332,6 +1392,17 @@ export default {
         return;
       }
       fork.HorizonArmConfigs = { ...defaults, ...fork.HorizonArmConfigs };
+    },
+    MergeMissingVda5050CapabilityDefaults() {
+      const defaults = new SystemSettings().Vda5050Capability;
+      if (!this.settings || !defaults) {
+        return;
+      }
+      if (!this.settings.Vda5050Capability) {
+        this.settings.Vda5050Capability = { ...defaults };
+        return;
+      }
+      this.settings.Vda5050Capability = { ...defaults, ...this.settings.Vda5050Capability };
     },
     MergeMissingManualControlDefaults() {
       const defaults = new SystemSettings().ManualControl;
