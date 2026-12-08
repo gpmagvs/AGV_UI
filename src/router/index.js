@@ -132,6 +132,11 @@ const routes = [
     path: '/tsmc',
     name: 'tsmc-hmi',
     component: () => import('@/views/TSMC/TsmcHmiView.vue')
+  },
+  {
+    path: '/mrmp-map',
+    name: 'mrmp-map-editor',
+    component: () => import('@/views/MrmpMapEditorView.vue')
   }
 ]
 

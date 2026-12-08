@@ -3,6 +3,7 @@
     <el-drawer v-model="show_draw" direction="ltr" title="GPM VMS" size="30%">
       <div @click="PageSwitch('/')" class="menu-item-container">VMS</div>
       <div @click="PageSwitch('/rd_test')" class="menu-item-container">TEST</div>
+      <div @click="PageSwitch('/mrmp-map')" class="menu-item-container">MRMP MAP</div>
       <div class="menu-item-container">SETTINGS</div>
     </el-drawer>
   </div>
