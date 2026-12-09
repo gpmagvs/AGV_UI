@@ -29,6 +29,7 @@ export default {
       if (routeName === 'alarmTableEdit' || routePath === '/alarmTableEdit') return false
       if (routeName === 'tsmc-hmi' || routePath === '/tsmc') return false
       if (routeName === 'idle' || routePath === '/idle') return false
+      if (routeName === 'mrmp-map-editor' || routePath === '/mrmp-map') return false
       return true
     }
   }
