@@ -1,22 +1,31 @@
 <template>
   <div class="mrmp-map-editor">
-    <header class="editor-header">
-      <div class="header-identity">
+    <header class="topbar">
+      <div class="topbar-identity">
         <h1>MRMP 圖資</h1>
-        <p class="header-status">{{ statusLine }}</p>
+        <button type="button" class="map-chip" title="圖資設定" @click="openSettings('map')">
+          <i class="bi bi-map"></i>
+          <span class="map-chip-name">{{ mapDisplayName }}</span>
+          <span class="map-chip-meta">{{ mapChipMeta }}</span>
+          <i v-if="!mapId.trim()" class="chip-warn" title="尚未填寫地圖編號"></i>
+        </button>
+        <span class="save-state" :class="dirty ? 'unsaved' : 'saved'">
+          <i :class="dirty ? 'bi bi-circle-fill' : 'bi bi-check2'"></i>
+          {{ dirty ? '未儲存' : '已儲存' }}
+        </span>
       </div>
-      <div class="header-actions">
+      <div class="topbar-actions">
         <label class="file-btn">
+          <i class="bi bi-image"></i>
           載入 PNG
           <input ref="pngInput" type="file" accept="image/png" @change="onPngSelected" />
         </label>
-        <el-button type="primary" :loading="saving" @click="saveAll">儲存</el-button>
-        <el-button @click="fitMap" :disabled="!hasImage">回到全圖</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!dirty && !!mapId" @click="saveAll">
+          <i class="bi bi-save btn-icon"></i>儲存
+        </el-button>
+        <el-button @click="openSettings()"><i class="bi bi-gear btn-icon"></i>設定</el-button>
         <el-dropdown trigger="click" @command="onMoreCommand">
-          <el-button>
-            更多
-            <span class="more-caret">▾</span>
-          </el-button>
+          <el-button><i class="bi bi-three-dots"></i></el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="reload">重新載入本地</el-dropdown-item>
@@ -34,516 +43,507 @@
 
         <div v-if="!hasImage" class="empty-state">
           <div class="empty-card">
+            <i class="bi bi-map empty-icon"></i>
             <h2>尚未載入地圖影像</h2>
-            <p>請先載入 PNG 底圖，再放置站點或繪製區域。</p>
+            <p>載入 PNG 底圖後即可放置站點、繪製區域與規劃路徑。</p>
             <el-button type="primary" size="large" @click="triggerPngPick">載入 PNG</el-button>
           </div>
         </div>
 
-        <div class="mode-bar" v-show="hasImage">
-          <div class="mode-seg">
+        <template v-if="hasImage">
+          <nav class="tool-rail">
             <button
-              v-for="m in modes"
-              :key="m.id"
+              v-for="tool in tools"
+              :key="tool.id"
               type="button"
-              class="mode-btn"
-              :class="{ active: mode === m.id }"
-              @click="setMode(m.id)"
+              class="tool-btn"
+              :class="{ active: mode === tool.id }"
+              :title="tool.label"
+              @click="setMode(tool.id)"
             >
-              {{ m.label }}
+              <i :class="['bi', tool.icon]"></i>
+              <span>{{ tool.label }}</span>
             </button>
-          </div>
-          <p class="mode-hint">{{ modeHint }}</p>
-          <div v-if="mode === 'station'" class="mode-defaults">
-            <el-select v-model="defaultStationType" size="small" style="width: 150px">
-              <el-option
-                v-for="t in stationTypes"
-                :key="t"
-                :label="stationTypeLabel(t)"
-                :value="t"
-              />
-            </el-select>
-            <el-input-number
-              v-model="defaultTheta"
-              size="small"
-              :min="0"
-              :max="359.999"
-              :step="1"
-              controls-position="right"
-            />
-            <span class="unit">° 朝向</span>
-          </div>
-          <div v-else-if="mode === 'area'" class="mode-defaults">
-            <el-select v-model="defaultAreaType" size="small" style="width: 160px">
-              <el-option
-                v-for="t in areaTypes"
-                :key="t"
-                :label="areaTypeLabel(t)"
-                :value="t"
-              />
-            </el-select>
-            <span class="unit">雙擊結束多邊形</span>
-          </div>
-          <div v-else-if="mode === 'path'" class="mode-defaults">
-            <el-button size="small" :loading="loadingVehiclePose" @click="useVehicleAsStart">起點用車輛位置</el-button>
-            <el-button size="small" :disabled="!pathStops.length" @click="removeStop(pathStops.length - 1)">移除最後一點</el-button>
-            <el-button size="small" :disabled="!pathStart && !pathStops.length" @click="clearPath">清除</el-button>
-          </div>
-        </div>
+          </nav>
 
-        <div class="coords" v-show="hasImage">像素 {{ cursorText }}</div>
+          <div class="tool-hint">
+            <p>{{ modeHint }}</p>
+            <div v-if="mode === 'station'" class="tool-options">
+              <el-select v-model="defaultStationType" size="small" class="tool-select">
+                <el-option v-for="t in stationTypes" :key="t" :label="stationTypeLabel(t)" :value="t" />
+              </el-select>
+              <el-input-number v-model="defaultTheta" size="small" :min="0" :max="359.999" :step="1" controls-position="right" />
+              <span class="unit">°</span>
+            </div>
+            <div v-else-if="mode === 'area'" class="tool-options">
+              <el-select v-model="defaultAreaType" size="small" class="tool-select">
+                <el-option v-for="t in areaTypes" :key="t" :label="areaTypeLabel(t)" :value="t" />
+              </el-select>
+            </div>
+          </div>
+
+          <div class="map-corner">
+            <span class="coords" :title="dirty ? 'SLAM 座標依目前（未儲存）的解析度與原點換算' : ''">
+              <span>PNG {{ cursorPixelText }} px</span>
+              <span class="coords-slam">SLAM {{ cursorSlamText }} m</span>
+            </span>
+            <el-popover placement="top-end" :width="260" trigger="click">
+              <template #reference>
+                <button type="button" class="corner-btn" title="圖層"><i class="bi bi-layers"></i>圖層</button>
+              </template>
+              <div class="layer-menu">
+                <label v-for="layer in layerToggles" :key="layer.key" class="layer-row">
+                  <el-switch :model-value="$data[layer.key]" size="small" @update:model-value="setLayerVisible(layer.key, $event)" />
+                  <span>{{ layer.label }}</span>
+                </label>
+                <div v-if="showCostmap" class="legend-block">
+                  <span v-for="item in costmapLegend" :key="item.label" class="legend-item">
+                    <i class="swatch" :style="{ background: item.color }"></i>{{ item.label }}
+                  </span>
+                </div>
+              </div>
+            </el-popover>
+            <button type="button" class="corner-btn" title="回到全圖" @click="fitMap"><i class="bi bi-fullscreen"></i></button>
+          </div>
+        </template>
       </section>
 
-      <aside class="right-panel" :class="{ collapsed: panelCollapsed }">
+      <aside class="side-panel" :class="{ collapsed: panelCollapsed }">
         <button
           type="button"
           class="panel-toggle"
           :title="panelCollapsed ? '展開面板' : '收合面板'"
           @click="panelCollapsed = !panelCollapsed"
         >
-          {{ panelCollapsed ? '‹' : '›' }}
+          <i :class="panelCollapsed ? 'bi bi-chevron-left' : 'bi bi-chevron-right'"></i>
         </button>
 
-        <div v-if="mode === 'path'" v-show="!panelCollapsed" class="panel-body path-panel">
-          <div class="path-head">
-            <h3>路徑規劃</h3>
-            <span class="path-sub">依車體尺寸避開障礙、禁行區</span>
-          </div>
-          <p v-if="dirty" class="path-alert">圖資有未儲存的變更。規劃使用已儲存的底圖與區域，請先按「儲存」。</p>
-          <p class="vehicle-pose-line" :class="{ missing: !vehiclePosePng, warn: vehiclePosePng && vehiclePosePng.locatingError }">
-            <i class="endpoint-dot vehicle"></i>
-            AGV 位置：{{ vehiclePoseText }}
-          </p>
-
-          <div class="endpoint-card">
-            <div class="endpoint-title">
-              <i class="endpoint-dot start"></i>
-              起點
-            </div>
-            <div class="endpoint-value">{{ describeEndpoint(pathStart, '在地圖上點一下設定起點') }}</div>
-            <div v-if="pathStart && pathStart.source !== 'VEHICLE'" class="heading-row">
-              <el-checkbox v-model="pathStartHeadingEnabled" @change="schedulePlan">指定起點朝向</el-checkbox>
-              <el-input-number
-                v-model="pathStartHeading"
-                size="small"
-                :min="0"
-                :max="359.9"
-                :step="5"
-                :disabled="!pathStartHeadingEnabled"
-                controls-position="right"
-                @change="schedulePlan"
-              />
-            </div>
-            <p v-else-if="pathStart" class="hint">朝向取自車輛目前角度 {{ fmt(pathStart.theta) }}°</p>
+        <div v-show="!panelCollapsed" class="panel-inner">
+          <div class="side-tabs">
+            <button type="button" class="side-tab" :class="{ active: sideTab === 'map' }" @click="selectSideTab('map')">
+              <i class="bi bi-pin-map"></i>圖資
+            </button>
+            <button type="button" class="side-tab" :class="{ active: sideTab === 'route' }" @click="selectSideTab('route')">
+              <i class="bi bi-signpost-split"></i>路徑導航
+              <i v-if="navigationActive" class="live-dot" title="導航中"></i>
+            </button>
           </div>
 
-          <div class="endpoint-card">
-            <div class="endpoint-title">
-              <i class="endpoint-dot goal"></i>
-              停靠點（依序行經）
-              <small v-if="pathStops.length" class="stop-count">{{ pathStops.length }} 個</small>
-            </div>
-            <div v-if="!pathStops.length" class="endpoint-value">
-              {{ pathStart ? '在地圖上依序點擊加入停靠點，最後一點為終點' : '—' }}
-            </div>
-            <div
-              v-for="(stop, index) in pathStops"
-              :key="stop.key"
-              class="stop-row"
-              :class="{ failed: pathResult && pathResult.failedLeg === index }"
-            >
-              <div class="stop-head">
-                <span class="stop-index" :class="{ last: index === pathStops.length - 1 }">{{ index + 1 }}</span>
-                <span class="stop-name">{{ describeEndpoint(stop) }}</span>
-                <span class="stop-actions">
-                  <el-button text size="small" :disabled="index === 0" title="往前移" @click="moveStop(index, -1)">↑</el-button>
-                  <el-button
-                    text
-                    size="small"
-                    :disabled="index === pathStops.length - 1"
-                    title="往後移"
-                    @click="moveStop(index, 1)"
-                  >
-                    ↓
-                  </el-button>
-                  <el-button text size="small" type="danger" title="移除" @click="removeStop(index)">✕</el-button>
-                </span>
-              </div>
-              <div class="heading-row">
-                <el-checkbox v-model="stop.headingEnabled" :disabled="navigationActive" @change="onStopsChanged()">
-                  指定抵達朝向
-                </el-checkbox>
-                <el-input-number
-                  v-model="stop.heading"
-                  size="small"
-                  :min="0"
-                  :max="359.9"
-                  :step="5"
-                  :disabled="!stop.headingEnabled || navigationActive"
-                  controls-position="right"
-                  @change="onStopsChanged()"
-                />
-              </div>
-            </div>
-          </div>
+          <!-- 圖資：站點／區域清單與屬性 -->
+          <div v-if="sideTab === 'map'" class="panel-scroll">
+            <el-radio-group v-model="listTab" size="small" class="list-switch">
+              <el-radio-button label="station">站點 {{ stations.length }}</el-radio-button>
+              <el-radio-button label="area">區域 {{ areas.length }}</el-radio-button>
+            </el-radio-group>
 
-          <el-collapse v-model="pathSettingsOpen" class="settings-collapse">
-            <el-collapse-item :title="`車體與規劃參數（${footprintSummary}）`" name="vehicle">
-              <div class="vehicle-dimension-block" :class="{ dirty: dimensionsDirty }">
-                <div class="dimension-head">
-                  <span>車體尺寸（系統參數）</span>
-                  <el-tag v-if="dimensionsDirty" size="small" type="warning">未寫入</el-tag>
-                  <el-tag v-else-if="dimensionSource === 'VEHICLE_PARAMETERS'" size="small" type="success">已同步</el-tag>
-                  <el-tag v-else size="small" type="info">預設值</el-tag>
-                </div>
-                <div class="field">
-                  <span>車長（牙叉縮回）／車寬（cm）</span>
-                  <div class="xy-row">
-                    <el-input-number v-model="pathVehicleLength" :min="10" :max="1000" :step="5" controls-position="right" />
-                    <el-input-number v-model="pathVehicleWidth" :min="10" :max="1000" :step="5" controls-position="right" />
-                  </div>
-                </div>
-                <div v-if="systemDimensions.forkExtendedLengthCm != null" class="field">
-                  <span>牙叉伸出後車長（cm）</span>
-                  <el-input-number
-                    v-model="pathForkExtendedLength"
-                    :min="10"
-                    :max="1000"
-                    :step="5"
-                    controls-position="right"
-                    style="width: 100%"
-                  />
-                </div>
-                <p v-if="dimensionsDirty" class="hint warn-text">
-                  目前以修改後的尺寸預覽；系統參數為 {{ systemDimensionsText }}。
-                </p>
-                <div v-if="dimensionsDirty" class="dimension-actions">
-                  <el-button size="small" type="primary" :loading="savingDimensions" @click="saveDimensionsToSystem">
-                    寫入系統參數
-                  </el-button>
-                  <el-button size="small" :disabled="savingDimensions" @click="revertDimensions">還原</el-button>
-                </div>
-              </div>
-              <div class="field">
+            <div v-if="selected" class="inspector">
+              <div class="inspector-head">
+                <strong>{{ selected.kind === 'station' ? '站點' : '區域' }}・{{ selected.id }}</strong>
                 <span>
-                  安全距離（cm，四周各加）
-                  <el-tooltip content="車體外圍再保留的距離；越大越安全，但窄道可能過不去" placement="top">
-                    <span class="tip">?</span>
-                  </el-tooltip>
-                </span>
-                <el-input-number v-model="pathSafetyMargin" :min="0" :max="200" :step="5" style="width: 100%" />
-              </div>
-              <div v-if="systemDimensions.forkExtendedLengthCm != null" class="switch-row">
-                <el-switch v-model="pathForkExtended" />
-                <span>以牙叉伸出狀態規劃（車長 {{ pathForkExtendedLength }} cm）</span>
-              </div>
-              <div class="switch-row">
-                <el-switch v-model="pathUnknownAsObstacle" />
-                <span>未知區（灰色）視為障礙</span>
-              </div>
-              <div class="switch-row">
-                <el-switch v-model="pathAllowReverse" />
-                <span>允許倒車（窄道入站／退出死巷）</span>
-              </div>
-              <p class="hint muted">尺寸來源：{{ dimensionSourceLabel }}；系統設定頁修改後會自動同步。</p>
-              <el-button size="small" class="options-btn" @click="planningOptionsVisible = true">
-                進階規劃參數（靠牆、限速、倒車代價、導航速度…）
-              </el-button>
-            </el-collapse-item>
-          </el-collapse>
-          <MrmpPathOptionsDialog
-            v-model="planningOptionsVisible"
-            :navigation-active="navigationActive"
-            @saved="onPlanningOptionsSaved"
-          />
-
-          <div class="display-toggles">
-            <div class="switch-row">
-              <el-switch v-model="showCostmap" />
-              <span>膨脹預覽</span>
-            </div>
-            <div class="switch-row">
-              <el-switch v-model="showFootprints" />
-              <span>沿途車體輪廓</span>
-            </div>
-          </div>
-          <div v-if="showCostmap" class="costmap-legend">
-            <span class="legend-item"><i class="swatch" style="background: rgba(200, 20, 60, 0.55)"></i>任何朝向都會撞</span>
-            <span class="legend-item"><i class="swatch" style="background: rgba(255, 140, 0, 0.45)"></i>依朝向可能撞</span>
-            <span class="legend-item"><i class="swatch" style="background: rgba(255, 210, 0, 0.35)"></i>靠牆（代價較高）</span>
-            <span class="legend-item"><i class="swatch" style="background: rgba(220, 30, 30, 0.6)"></i>禁行區</span>
-            <span class="legend-item"><i class="swatch" style="background: rgba(40, 120, 255, 0.35)"></i>限速區</span>
-            <span class="legend-item"><i class="swatch" style="background: rgba(90, 90, 110, 0.45)"></i>未知區</span>
-          </div>
-
-          <el-button
-            type="primary"
-            class="plan-btn"
-            :loading="planning"
-            :disabled="!pathStart || !pathStops.length || navigationActive"
-            @click="runPlan"
-          >
-            {{ planning && planningLeg ? `規劃中（第 ${planningLeg}/${pathStops.length} 段）` : '規劃路徑' }}
-          </el-button>
-
-          <div v-if="pathResult" class="path-result" :class="pathResult.ok ? 'ok' : 'fail'">
-            <div class="result-head">
-              <strong>{{ pathResult.ok ? '規劃成功' : '規劃失敗' }}</strong>
-              <small v-if="pathResult.elapsedMs != null">{{ pathResult.elapsedMs }} ms</small>
-            </div>
-            <p v-if="!pathResult.ok" class="result-message">{{ pathResult.message }}</p>
-            <p v-if="!pathResult.ok && pathResult.completedLegs > 0" class="hint muted">
-              前 {{ pathResult.completedLegs }} 段已規劃完成，地圖上先顯示這部分。
-            </p>
-            <div v-if="pathResult.ok" class="result-stats">
-              <div>
-                <span>路徑長度</span>
-                <b>{{ Number(pathResult.lengthMeters || 0).toFixed(2) }} m</b>
-              </div>
-              <div>
-                <span>段數／轉折點</span>
-                <b>{{ pathResult.legCount }} 段／{{ pathResult.waypoints.length }} 點</b>
-              </div>
-              <div>
-                <span>規劃方式</span>
-                <b>{{ resultStrategyText }}</b>
-              </div>
-              <div>
-                <span>車體（含安全距離）</span>
-                <b>{{ resultFootprintText }}</b>
-              </div>
-            </div>
-            <p v-if="pathResult.ok && pathResult.waypoints.some((p) => p.reverse)" class="hint muted">
-              橘色虛線為倒車段（車身朝向與行進方向相反）。
-            </p>
-            <ul v-if="pathResult.warnings && pathResult.warnings.length" class="result-warnings">
-              <li v-for="(warning, index) in pathResult.warnings" :key="index">{{ warning }}</li>
-            </ul>
-            <div v-if="pathResult.ok" class="waypoint-table-wrap">
-              <table class="waypoint-table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>像素 X, Y</th>
-                    <th>車身朝向</th>
-                    <th>下一段</th>
-                    <th v-if="pathResult.map && pathResult.map.hasSlamCalibration">SLAM X, Y (m)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(point, index) in pathResult.waypoints" :key="index" :class="{ 'stop-point': point.stopIndex != null }">
-                    <td>
-                      {{ index + 1 }}
-                      <span v-if="point.stopIndex != null" class="stop-badge">停 {{ point.stopIndex + 1 }}</span>
-                    </td>
-                    <td>{{ fmt(point.x) }}, {{ fmt(point.y) }}</td>
-                    <td>{{ fmt(point.headingDeg) }}°</td>
-                    <td :class="{ 'reverse-cell': point.reverse }">
-                      {{ index === pathResult.waypoints.length - 1 ? '抵達' : point.reverse ? '倒車' : '前進' }}
-                    </td>
-                    <td v-if="pathResult.map && pathResult.map.hasSlamCalibration">
-                      {{ Number(point.slamX).toFixed(3) }}, {{ Number(point.slamY).toFixed(3) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <el-button v-if="pathResult.ok" size="small" @click="downloadPathJson">下載路徑 JSON</el-button>
-          </div>
-
-          <div class="nav-card" :class="navStateClass">
-            <div class="result-head">
-              <strong>車輛導航</strong>
-              <el-tag v-if="navStatus && navStatus.navigationId" size="small" :type="navStateTagType">
-                {{ navStateLabel }}
-              </el-tag>
-            </div>
-            <template v-if="navigationActive">
-              <p class="result-message">{{ navStatus.message }}</p>
-              <el-button type="danger" class="plan-btn" :loading="stoppingNavigation" @click="stopNavigation">停止導航</el-button>
-              <p class="hint muted">停止後車輛會在下一點停車；緊急狀況請直接按急停。</p>
-            </template>
-            <template v-else>
-              <p v-if="navBlockReason" class="hint muted">{{ navBlockReason }}</p>
-              <el-button
-                type="success"
-                class="plan-btn"
-                :loading="startingNavigation"
-                :disabled="!!navBlockReason"
-                @click="startNavigation"
-              >
-                開始導航
-              </el-button>
-              <p v-if="pathResult && pathResult.legCount > 1" class="hint muted">
-                整趟路徑一次下發給車輛，中途停靠點不停車。
-              </p>
-              <p v-if="navStatus && navStatus.navigationId && navStatus.message" class="result-message">
-                上次導航：{{ navStatus.message }}
-              </p>
-            </template>
-            <ol v-if="navStatus && navStatus.legs && navStatus.legs.length" class="nav-legs">
-              <li v-for="leg in navStatus.legs" :key="leg.index" :class="`leg-${String(leg.state).toLowerCase()}`">
-                <span>{{ leg.label || `第 ${leg.index + 1} 段` }}</span>
-                <small>{{ navLegStateLabel(leg.state) }}</small>
-              </li>
-            </ol>
-          </div>
-        </div>
-
-        <div v-else v-show="!panelCollapsed" class="panel-body">
-          <el-tabs v-model="listTab" class="list-tabs">
-            <el-tab-pane :label="`站點 (${stations.length})`" name="station">
-              <div class="legend">
-                <span v-for="t in stationTypes" :key="t" class="legend-item">
-                  <i class="dot" :style="{ background: stationColor(t) }"></i>
-                  {{ stationTypeLabel(t) }}
+                  <el-button text type="danger" size="small" @click="deleteSelected"><i class="bi bi-trash"></i></el-button>
+                  <el-button text size="small" title="取消選取" @click="clearSelection"><i class="bi bi-x-lg"></i></el-button>
                 </span>
               </div>
-              <div class="list">
+              <div class="form-grid">
+                <label>編號</label>
+                <el-input v-model="editId" size="small" @change="applyEditLive" />
+                <label>名稱</label>
+                <el-input v-model="editName" size="small" @change="applyEditLive" />
+                <label>類型</label>
+                <el-select v-model="editType" size="small" @change="applyEditLive">
+                  <el-option
+                    v-for="t in editTypeOptions"
+                    :key="t"
+                    :label="selected.kind === 'station' ? stationTypeLabel(t) : areaTypeLabel(t)"
+                    :value="t"
+                  />
+                </el-select>
+                <template v-if="selected.kind === 'station'">
+                  <label>朝向 °</label>
+                  <el-input-number v-model="editTheta" size="small" :min="0" :max="359.999" controls-position="right" @change="applyEditLive" />
+                  <label>X / Y px</label>
+                  <div class="pair">
+                    <el-input-number v-model="editX" size="small" :step="0.1" controls-position="right" @change="applyEditLive" />
+                    <el-input-number v-model="editY" size="small" :step="0.1" controls-position="right" @change="applyEditLive" />
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <el-input v-model="listFilter" size="small" clearable placeholder="搜尋編號或名稱" class="list-search">
+              <template #prefix><i class="bi bi-search"></i></template>
+            </el-input>
+
+            <div class="item-list">
+              <template v-if="listTab === 'station'">
                 <button
-                  v-for="s in stations"
+                  v-for="s in filteredStations"
                   :key="s.id"
                   type="button"
                   class="item"
                   :class="{ selected: selected?.kind === 'station' && selected.id === s.id }"
                   @click="selectItem('station', s.id)"
                 >
-                  <strong>{{ s.name || s.id }}</strong>
-                  <small>{{ stationTypeLabel(s.type) }} · ({{ fmt(s.node_x) }}, {{ fmt(s.node_y) }}) · {{ s.theta ?? 0 }}°</small>
+                  <i class="dot" :style="{ background: stationColor(s.type) }"></i>
+                  <span class="item-main">
+                    <strong>{{ s.name || s.id }}</strong>
+                    <small>{{ stationTypeLabel(s.type) }}・({{ fmt(s.node_x) }}, {{ fmt(s.node_y) }})・{{ s.theta ?? 0 }}°</small>
+                  </span>
                 </button>
-                <p v-if="!stations.length" class="hint">尚無站點。切換「站點」模式後在地圖上點一下即可放置。</p>
-              </div>
-            </el-tab-pane>
-            <el-tab-pane :label="`區域 (${areas.length})`" name="area">
-              <div class="legend">
-                <span v-for="t in areaTypes" :key="t" class="legend-item">
-                  <i class="swatch" :style="{ background: areaFill(t) }"></i>
-                  {{ areaTypeLabel(t) }}
-                </span>
-              </div>
-              <div class="list">
+                <p v-if="!stations.length" class="empty-hint">尚無站點。選左側「站點」工具後在地圖上點一下即可放置。</p>
+              </template>
+              <template v-else>
                 <button
-                  v-for="a in areas"
+                  v-for="a in filteredAreas"
                   :key="a.id"
                   type="button"
                   class="item"
                   :class="{ selected: selected?.kind === 'area' && selected.id === a.id }"
                   @click="selectItem('area', a.id)"
                 >
-                  <strong>{{ a.name || a.id }}</strong>
-                  <small>{{ areaTypeLabel(a.type) }} · {{ a.nodes.length }} 點</small>
+                  <i class="swatch" :style="{ background: areaFill(a.type) }"></i>
+                  <span class="item-main">
+                    <strong>{{ a.name || a.id }}</strong>
+                    <small>{{ areaTypeLabel(a.type) }}・{{ a.nodes.length }} 點</small>
+                  </span>
                 </button>
-                <p v-if="!areas.length" class="hint">尚無區域。切換「區域」模式後在地圖上繪製多邊形，雙擊結束。</p>
-              </div>
-            </el-tab-pane>
-          </el-tabs>
-
-          <el-collapse v-model="settingsOpen" class="settings-collapse">
-            <el-collapse-item title="地圖設定" name="settings">
-              <div class="field">
-                <span>地圖編號</span>
-                <el-input v-model="mapId" placeholder="map_id，例如 fab_A_floor_1" @change="markDirty" />
-              </div>
-              <div class="field">
-                <span>顯示名稱</span>
-                <el-input v-model="mapName" placeholder="map_name" @change="markDirty" />
-              </div>
-              <div class="field">
-                <span>更新時間</span>
-                <el-input :model-value="updateTimeDisplay" readonly />
-              </div>
-              <div class="field">
-                <span>
-                  解析度（m/px）
-                  <el-tooltip content="底圖每個像素對應的實際距離（公尺）" placement="top">
-                    <span class="tip">?</span>
-                  </el-tooltip>
-                </span>
-                <el-input-number
-                  v-model="resolution"
-                  :min="0.0001"
-                  :step="0.01"
-                  :precision="4"
-                  style="width: 100%"
-                  @change="markDirty"
-                />
-              </div>
-              <div class="field">
-                <span>
-                  原點 X／Y（公尺）
-                  <el-tooltip content="PNG 左下角 (0,0) 對應的 SLAM 原點座標" placement="top">
-                    <span class="tip">?</span>
-                  </el-tooltip>
-                </span>
-                <div class="xy-row">
-                  <el-input-number v-model="originX" :step="0.001" :precision="3" @change="markDirty" />
-                  <el-input-number v-model="originY" :step="0.001" :precision="3" @change="markDirty" />
-                </div>
-              </div>
-              <div class="field">
-                <span>原點 θ（弧度）</span>
-                <el-input-number
-                  v-model="originTheta"
-                  :step="0.01"
-                  :precision="4"
-                  style="width: 100%"
-                  @change="markDirty"
-                />
-              </div>
-              <p class="hint muted">{{ imageInfo }}</p>
-            </el-collapse-item>
-          </el-collapse>
-
-          <div v-if="selected" class="edit-box">
-            <div class="edit-title">
-              <h3>{{ selected.kind === 'station' ? '站點屬性' : '區域屬性' }}</h3>
-              <el-button type="danger" text @click="deleteSelected">刪除</el-button>
+                <p v-if="!areas.length" class="empty-hint">尚無區域。選左側「區域」工具後在地圖上繪製多邊形，雙擊結束。</p>
+              </template>
+              <p v-if="listFilter && !(listTab === 'station' ? filteredStations : filteredAreas).length" class="empty-hint">
+                找不到符合「{{ listFilter }}」的項目。
+              </p>
             </div>
-            <div class="field">
-              <span>編號</span>
-              <el-input v-model="editId" @change="applyEditLive" />
-            </div>
-            <div class="field">
-              <span>名稱</span>
-              <el-input v-model="editName" @change="applyEditLive" />
-            </div>
-            <div class="field">
-              <span>類型</span>
-              <el-select v-model="editType" style="width: 100%" @change="applyEditLive">
-                <el-option
-                  v-for="t in editTypeOptions"
-                  :key="t"
-                  :label="selected.kind === 'station' ? stationTypeLabel(t) : areaTypeLabel(t)"
-                  :value="t"
-                />
-              </el-select>
-            </div>
-            <template v-if="selected.kind === 'station'">
-              <div class="field">
-                <span>朝向（度）</span>
-                <el-input-number
-                  v-model="editTheta"
-                  :min="0"
-                  :max="359.999"
-                  style="width: 100%"
-                  @change="applyEditLive"
-                />
-              </div>
-              <div class="field">
-                <span>座標 X／Y（像素）</span>
-                <div class="xy-row">
-                  <el-input-number v-model="editX" :step="0.1" @change="applyEditLive" />
-                  <el-input-number v-model="editY" :step="0.1" @change="applyEditLive" />
-                </div>
-              </div>
-            </template>
           </div>
-          <p v-else class="hint pick-hint">在地圖或清單中選取項目以編輯屬性。</p>
+
+          <!-- 路徑導航：起點與停靠點 → 規劃結果 → 導航 -->
+          <template v-else>
+            <div class="panel-scroll route-panel">
+              <p v-if="dirty" class="notice warn">
+                <i class="bi bi-exclamation-triangle"></i>
+                圖資有未儲存的變更；規劃與導航使用已儲存的圖資。
+              </p>
+
+              <section class="step">
+                <header class="step-head">
+                  <span class="step-no">1</span>
+                  <span class="step-title">起點與停靠點</span>
+                  <el-button
+                    link
+                    size="small"
+                    :disabled="navigationActive || !pathStops.length"
+                    @click="clearPath"
+                  >
+                    清除
+                  </el-button>
+                </header>
+
+                <div class="route-point start" :class="{ picking: pickingStart }">
+                  <i class="point-badge start">起</i>
+                  <div class="point-main">
+                    <span class="point-title">{{ startTitle }}</span>
+                    <small :class="{ warn: vehiclePosePng && vehiclePosePng.locatingError }">{{ startDetail }}</small>
+                  </div>
+                  <el-button
+                    v-if="pathStart && pathStart.source === 'VEHICLE' && !pickingStart"
+                    link
+                    size="small"
+                    :disabled="navigationActive"
+                    title="改在地圖上點選起點（模擬用）"
+                    @click="pickStartOnMap"
+                  >
+                    點地圖
+                  </el-button>
+                  <el-button
+                    v-else
+                    link
+                    type="primary"
+                    size="small"
+                    :loading="loadingVehiclePose"
+                    :disabled="navigationActive"
+                    @click="useVehicleAsStart()"
+                  >
+                    用車輛位置
+                  </el-button>
+                </div>
+                <div v-if="pathStart && pathStart.source !== 'VEHICLE'" class="point-heading">
+                  <el-checkbox v-model="pathStartHeadingEnabled" size="small" @change="schedulePlan">起點朝向</el-checkbox>
+                  <el-input-number
+                    v-model="pathStartHeading"
+                    size="small"
+                    :min="0"
+                    :max="359.9"
+                    :step="5"
+                    :disabled="!pathStartHeadingEnabled"
+                    controls-position="right"
+                    @change="schedulePlan"
+                  />
+                  <span class="unit">°</span>
+                </div>
+
+                <div
+                  v-for="(stop, index) in pathStops"
+                  :key="stop.key"
+                  class="route-point"
+                  :class="{ failed: pathResult && pathResult.failedLeg === index }"
+                >
+                  <i class="point-badge" :class="index === pathStops.length - 1 ? 'goal' : 'via'">{{ index + 1 }}</i>
+                  <div class="point-main">
+                    <span class="point-title">{{ stopTitle(stop) }}</span>
+                    <span class="point-heading inline">
+                      <el-checkbox v-model="stop.headingEnabled" size="small" :disabled="navigationActive" @change="onStopsChanged()">
+                        朝向
+                      </el-checkbox>
+                      <el-input-number
+                        v-if="stop.headingEnabled"
+                        v-model="stop.heading"
+                        size="small"
+                        :min="0"
+                        :max="359.9"
+                        :step="5"
+                        :disabled="navigationActive"
+                        controls-position="right"
+                        @change="onStopsChanged()"
+                      />
+                    </span>
+                  </div>
+                  <span class="point-actions">
+                    <el-button text size="small" :disabled="navigationActive || index === 0" title="往前移" @click="moveStop(index, -1)">
+                      <i class="bi bi-arrow-up"></i>
+                    </el-button>
+                    <el-button
+                      text
+                      size="small"
+                      :disabled="navigationActive || index === pathStops.length - 1"
+                      title="往後移"
+                      @click="moveStop(index, 1)"
+                    >
+                      <i class="bi bi-arrow-down"></i>
+                    </el-button>
+                    <el-button text size="small" :disabled="navigationActive" title="移除" @click="removeStop(index)">
+                      <i class="bi bi-x-lg"></i>
+                    </el-button>
+                  </span>
+                </div>
+                <p v-if="!pathStops.length" class="empty-hint">
+                  在地圖上依序點擊加入停靠點，最後一點為終點；點在站點上會對齊站點與朝向。
+                </p>
+
+                <label v-if="isForkVehicle" class="inline-switch">
+                  <el-switch v-model="pathForkExtended" size="small" :disabled="navigationActive" />
+                  <span>牙叉伸出狀態（車長 {{ pathForkExtendedLength }} cm）</span>
+                </label>
+              </section>
+
+              <section class="step">
+                <header class="step-head">
+                  <span class="step-no">2</span>
+                  <span class="step-title">規劃結果</span>
+                  <button type="button" class="footprint-chip" title="車體與規劃參數" @click="openSettings('vehicle')">
+                    {{ footprintSummary }}
+                  </button>
+                </header>
+
+                <div v-if="planning" class="result-line busy">
+                  <i class="bi bi-arrow-repeat spin"></i>
+                  規劃中{{ pathStops.length > 1 && planningLeg ? `（第 ${planningLeg}/${pathStops.length} 段）` : '' }}…
+                </div>
+                <div v-else-if="!pathResult" class="result-line idle">
+                  {{ pathStart && pathStops.length ? '等待規劃' : '加入停靠點後自動規劃' }}
+                </div>
+                <template v-else>
+                  <div v-if="pathResult.ok" class="result-summary ok">
+                    <div class="metric">
+                      <b>{{ Number(pathResult.lengthMeters || 0).toFixed(2) }}</b><span>m</span>
+                    </div>
+                    <div class="metric">
+                      <b>{{ pathResult.legCount }}</b><span>段</span>
+                    </div>
+                    <div class="metric">
+                      <b>{{ pathResult.waypoints.length }}</b><span>轉折點</span>
+                    </div>
+                    <div class="metric">
+                      <b>{{ pathResult.elapsedMs ?? '—' }}</b><span>ms</span>
+                    </div>
+                  </div>
+                  <div v-else class="result-summary fail">
+                    <i class="bi bi-x-octagon"></i>
+                    <div>
+                      <strong>無法規劃</strong>
+                      <p>{{ pathResult.message }}</p>
+                      <small v-if="pathResult.completedLegs > 0">前 {{ pathResult.completedLegs }} 段已完成，地圖先顯示這部分。</small>
+                    </div>
+                  </div>
+                  <ul v-if="pathResult.warnings && pathResult.warnings.length" class="result-warnings">
+                    <li v-for="(warning, index) in pathResult.warnings" :key="index">{{ warning }}</li>
+                  </ul>
+                  <p v-if="pathResult.ok && pathResult.waypoints.some((p) => p.reverse)" class="muted-line">
+                    <i class="legend-dash"></i>橘色虛線為倒車段
+                  </p>
+                  <el-collapse v-if="pathResult.ok" v-model="resultDetailOpen" class="result-detail">
+                    <el-collapse-item name="detail" title="詳細資料">
+                      <dl class="detail-list">
+                        <dt>規劃方式</dt>
+                        <dd>{{ resultStrategyText }}</dd>
+                        <dt>車體（含安全距離）</dt>
+                        <dd>{{ resultFootprintText }}</dd>
+                      </dl>
+                      <div class="waypoint-table-wrap">
+                        <table class="waypoint-table">
+                          <thead>
+                            <tr>
+                              <th>#</th>
+                              <th>X, Y px</th>
+                              <th>朝向</th>
+                              <th>下一段</th>
+                              <th v-if="pathResult.map && pathResult.map.hasSlamCalibration">SLAM (m)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr
+                              v-for="(point, index) in pathResult.waypoints"
+                              :key="index"
+                              :class="{ 'stop-point': point.stopIndex != null }"
+                            >
+                              <td>
+                                {{ index + 1 }}
+                                <span v-if="point.stopIndex != null" class="stop-badge">停{{ point.stopIndex + 1 }}</span>
+                              </td>
+                              <td>{{ fmt(point.x) }}, {{ fmt(point.y) }}</td>
+                              <td>{{ fmt(point.headingDeg) }}°</td>
+                              <td :class="{ 'reverse-cell': point.reverse }">
+                                {{ index === pathResult.waypoints.length - 1 ? '抵達' : point.reverse ? '倒車' : '前進' }}
+                              </td>
+                              <td v-if="pathResult.map && pathResult.map.hasSlamCalibration">
+                                {{ Number(point.slamX).toFixed(2) }}, {{ Number(point.slamY).toFixed(2) }}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <el-button size="small" @click="downloadPathJson"><i class="bi bi-download btn-icon"></i>下載路徑 JSON</el-button>
+                    </el-collapse-item>
+                  </el-collapse>
+                </template>
+              </section>
+
+              <section class="step" :class="navStateClass">
+                <header class="step-head">
+                  <span class="step-no">3</span>
+                  <span class="step-title">導航</span>
+                  <el-tag v-if="navStatus && navStatus.navigationId" size="small" :type="navStateTagType">{{ navStateLabel }}</el-tag>
+                </header>
+                <p v-if="navigationActive" class="nav-message">{{ navStatus.message }}</p>
+                <p v-else-if="navStatus && navStatus.navigationId && navStatus.message" class="muted-line">
+                  上次導航：{{ navStatus.message }}
+                </p>
+                <p v-else class="muted-line">整趟路徑一次下發給車輛，中途停靠點不停車。</p>
+                <ol v-if="navStatus && navStatus.legs && navStatus.legs.length" class="nav-legs">
+                  <li v-for="leg in navStatus.legs" :key="leg.index" :class="`leg-${String(leg.state).toLowerCase()}`">
+                    <span>{{ leg.label || `第 ${leg.index + 1} 段` }}</span>
+                    <small>{{ navLegStateLabel(leg.state) }}</small>
+                  </li>
+                </ol>
+              </section>
+            </div>
+
+            <footer class="action-bar">
+              <template v-if="navigationActive">
+                <el-button type="danger" size="large" class="action-main" :loading="stoppingNavigation" @click="stopNavigation">
+                  <i class="bi bi-stop-fill btn-icon"></i>停止導航
+                </el-button>
+                <p class="action-note">停止後車輛會在下一點停車；緊急狀況請直接按急停。</p>
+              </template>
+              <template v-else>
+                <p v-if="navBlockReason && pathStops.length" class="action-note">{{ navBlockReason }}</p>
+                <div class="action-row">
+                  <el-button
+                    size="large"
+                    :loading="planning"
+                    :disabled="!pathStart || !pathStops.length"
+                    title="重新規劃"
+                    @click="runPlan"
+                  >
+                    <i class="bi bi-arrow-repeat"></i>
+                  </el-button>
+                  <el-button
+                    type="success"
+                    size="large"
+                    class="action-main"
+                    :loading="startingNavigation"
+                    :disabled="!!navBlockReason"
+                    @click="startNavigation"
+                  >
+                    <i class="bi bi-play-fill btn-icon"></i>開始導航
+                  </el-button>
+                </div>
+              </template>
+            </footer>
+          </template>
         </div>
       </aside>
     </main>
+
+    <el-drawer
+      v-model="settingsVisible"
+      title="設定"
+      direction="rtl"
+      size="440px"
+      :modal="false"
+      modal-class="mrmp-settings-overlay"
+      destroy-on-close
+    >
+      <el-tabs v-model="settingsSection" class="settings-tabs">
+        <el-tab-pane name="map">
+          <template #label>
+            <span class="tab-label">圖資<i v-if="!mapId.trim()" class="chip-warn"></i></span>
+          </template>
+          <MrmpMapSettingsForm v-bind="mapSettingsFormProps" v-on="mapSettingsFormListeners" />
+          <div class="drawer-actions">
+            <span class="muted-line">規劃、AGV 位置與導航使用已儲存的圖資。</span>
+            <el-button type="primary" :loading="saving" :disabled="!dirty && !!mapId" @click="saveAll">儲存圖資</el-button>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="車體" name="vehicle">
+          <div class="vehicle-settings">
+            <div class="vehicle-source">
+              <span>來源：{{ dimensionSourceLabel }}</span>
+              <el-tag v-if="dimensionsDirty" size="small" type="warning">未寫入</el-tag>
+              <el-tag v-else-if="dimensionSource === 'VEHICLE_PARAMETERS'" size="small" type="success">已同步</el-tag>
+              <el-tag v-else size="small" type="info">預設值</el-tag>
+            </div>
+            <div class="form-grid wide">
+              <label>車長（牙叉縮回）cm</label>
+              <el-input-number v-model="pathVehicleLength" :min="10" :max="1000" :step="5" controls-position="right" />
+              <label>車寬 cm</label>
+              <el-input-number v-model="pathVehicleWidth" :min="10" :max="1000" :step="5" controls-position="right" />
+              <template v-if="isForkVehicle">
+                <label>牙叉伸出後車長 cm</label>
+                <el-input-number v-model="pathForkExtendedLength" :min="10" :max="1000" :step="5" controls-position="right" />
+              </template>
+            </div>
+            <p v-if="dimensionsDirty" class="notice warn">
+              <i class="bi bi-eye"></i>
+              目前以修改後的尺寸預覽規劃；系統參數為 {{ systemDimensionsText }}。寫入後才能導航。
+            </p>
+            <div class="drawer-actions">
+              <span class="muted-line">安全距離等規劃參數在「規劃與導航」分頁。</span>
+              <el-button :disabled="!dimensionsDirty || savingDimensions" @click="revertDimensions">還原</el-button>
+              <el-button type="primary" :disabled="!dimensionsDirty" :loading="savingDimensions" @click="saveDimensionsToSystem">
+                寫入系統參數
+              </el-button>
+            </div>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="規劃與導航" name="planning">
+          <MrmpPathOptionsForm :navigation-active="navigationActive" @saved="onPlanningOptionsSaved" />
+        </el-tab-pane>
+      </el-tabs>
+    </el-drawer>
   </div>
 </template>
+
 
 <script>
 import 'ol/ol.css'
@@ -570,7 +570,8 @@ import { unByKey } from 'ol/Observable'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import MrmpMapAPI from '@/api/MrmpMapAPI.js'
 import MrmpPathAPI from '@/api/MrmpPathAPI.js'
-import MrmpPathOptionsDialog from '@/components/MrmpMap/MrmpPathOptionsDialog.vue'
+import MrmpPathOptionsForm from '@/components/MrmpMap/MrmpPathOptionsForm.vue'
+import MrmpMapSettingsForm from '@/components/MrmpMap/MrmpMapSettingsForm.vue'
 import bus from '@/event-bus'
 import { AGVStatusStore } from '@/store'
 
@@ -608,6 +609,31 @@ const NAV_STATE_TAG_TYPES = {
   CANCELED: 'info'
 }
 
+const TOOLS = [
+  { id: 'select', label: '選取', icon: 'bi-cursor' },
+  { id: 'station', label: '站點', icon: 'bi-geo-alt' },
+  { id: 'area', label: '區域', icon: 'bi-pentagon' },
+  { id: 'path', label: '路徑', icon: 'bi-signpost-split' }
+]
+
+const LAYER_TOGGLES = [
+  { key: 'showStations', label: '站點' },
+  { key: 'showAreas', label: '區域' },
+  { key: 'showVehicle', label: 'AGV 位置' },
+  { key: 'showPath', label: '規劃路徑' },
+  { key: 'showFootprints', label: '沿途車體輪廓' },
+  { key: 'showCostmap', label: '膨脹預覽（依車體）' }
+]
+
+const COSTMAP_LEGEND = [
+  { label: '任何朝向都會撞', color: 'rgba(200, 20, 60, 0.55)' },
+  { label: '依朝向可能撞', color: 'rgba(255, 140, 0, 0.45)' },
+  { label: '靠牆（代價較高）', color: 'rgba(255, 210, 0, 0.35)' },
+  { label: '禁行區', color: 'rgba(220, 30, 30, 0.6)' },
+  { label: '限速區', color: 'rgba(40, 120, 255, 0.35)' },
+  { label: '未知區', color: 'rgba(90, 90, 110, 0.45)' }
+]
+
 const STATION_LABELS = {
   PASSNODE: '通過點',
   WORK_STATION: '工作站',
@@ -623,19 +649,19 @@ const AREA_LABELS = {
 
 export default {
   name: 'MrmpMapEditorView',
-  components: { MrmpPathOptionsDialog },
+  components: { MrmpPathOptionsForm, MrmpMapSettingsForm },
   data() {
     return {
-      modes: [
-        { id: 'select', label: '選取' },
-        { id: 'station', label: '站點' },
-        { id: 'area', label: '區域' },
-        { id: 'path', label: '路徑規劃' }
-      ],
+      tools: TOOLS,
+      layerToggles: LAYER_TOGGLES,
+      costmapLegend: COSTMAP_LEGEND,
       mode: 'select',
+      sideTab: 'map',
       listTab: 'station',
-      settingsOpen: [],
+      listFilter: '',
       panelCollapsed: false,
+      settingsVisible: false,
+      settingsSection: 'map',
       dirty: false,
       saving: false,
       mapId: '',
@@ -658,7 +684,7 @@ export default {
       imageObjectUrl: null,
       pendingLocalFile: null,
       selected: null,
-      cursorText: '—',
+      cursorPixel: null,
       editId: '',
       editName: '',
       editType: '',
@@ -677,12 +703,14 @@ export default {
       clickKey: null,
       pointerKey: null,
       stationLayer: null,
+      areaLayer: null,
       pathSource: null,
       pathLayer: null,
       vehicleSource: null,
       vehicleLayer: null,
       costmapLayer: null,
       pathStart: null,
+      pickingStart: false,
       pathStops: [],
       stopKeySequence: 0,
       pathStartHeadingEnabled: false,
@@ -698,10 +726,13 @@ export default {
       pathAllowReverse: true,
       dimensionSource: '',
       pathSettingsLoaded: false,
-      pathSettingsOpen: [],
-      planningOptionsVisible: false,
+      showStations: true,
+      showAreas: true,
+      showVehicle: true,
+      showPath: true,
       showCostmap: false,
       showFootprints: true,
+      resultDetailOpen: [],
       planning: false,
       planningLeg: 0,
       planSequence: 0,
@@ -718,22 +749,94 @@ export default {
     }
   },
   computed: {
-    imageInfo() {
-      if (!this.hasImage) return '尚未載入底圖。'
-      return `底圖 ${this.imageWidth} × ${this.imageHeight} px`
+    mapSettingsFormProps() {
+      return {
+        mapId: this.mapId,
+        mapName: this.mapName,
+        resolution: this.resolution,
+        originX: this.originX,
+        originY: this.originY,
+        originTheta: this.originTheta,
+        hasImage: this.hasImage,
+        imageWidth: this.imageWidth,
+        imageHeight: this.imageHeight,
+        updateTime: this.updateTime,
+        updateTimeText: this.updateTimeDisplay,
+        dirty: this.dirty
+      }
+    },
+    mapSettingsFormListeners() {
+      return {
+        'update:mapId': (value) => (this.mapId = value ?? ''),
+        'update:mapName': (value) => (this.mapName = value ?? ''),
+        'update:resolution': (value) => (this.resolution = value),
+        'update:originX': (value) => (this.originX = value),
+        'update:originY': (value) => (this.originY = value),
+        'update:originTheta': (value) => (this.originTheta = value),
+        changed: () => this.markDirty()
+      }
+    },
+    cursorPixelText() {
+      const p = this.cursorPixel
+      return p ? `(${p.x.toFixed(1)}, ${p.y.toFixed(1)})` : '—'
+    },
+    /** 游標 PNG 像素換算成 SLAM 座標（vehiclePosePng 的反向換算），使用頁面上目前的解析度與原點。 */
+    cursorSlamText() {
+      const p = this.cursorPixel
+      const resolution = Number(this.resolution)
+      if (!p || !(resolution > 0)) return '—'
+      const theta = Number(this.originTheta) || 0
+      const cos = Math.cos(theta)
+      const sin = Math.sin(theta)
+      const slamX = Number(this.originX) + resolution * (p.x * cos - p.y * sin)
+      const slamY = Number(this.originY) + resolution * (p.x * sin + p.y * cos)
+      return `(${slamX.toFixed(2)}, ${slamY.toFixed(2)})`
+    },
+    mapDisplayName() {
+      return this.mapName || this.mapId || '未命名地圖'
+    },
+    mapChipMeta() {
+      if (!this.hasImage) return '尚未載入底圖'
+      const widthMeters = (this.imageWidth * this.resolution).toFixed(1)
+      const heightMeters = (this.imageHeight * this.resolution).toFixed(1)
+      return `${widthMeters} × ${heightMeters} m・${Number(this.resolution).toFixed(3)} m/px`
+    },
+    filteredStations() {
+      return this.filterByKeyword(this.stations)
+    },
+    filteredAreas() {
+      return this.filterByKeyword(this.areas)
+    },
+    isForkVehicle() {
+      return this.systemDimensions.forkExtendedLengthCm != null
     },
     editTypeOptions() {
       return this.selected?.kind === 'station' ? this.stationTypes : this.areaTypes
     },
     modeHint() {
-      if (this.mode === 'select') return '點選站點或區域；可拖曳站點調整位置。'
+      if (this.mode === 'select') return '點選站點或區域編輯；可拖曳站點調整位置。'
       if (this.mode === 'station') return '在地圖上點一下放置站點。'
       if (this.mode === 'path') {
-        if (!this.pathStart) return '點地圖設定起點（點在站點上會對齊站點）。'
-        if (!this.pathStops.length) return '再點一下加入第一個停靠點。'
-        return '繼續點擊可追加停靠點；按「清除」重新設定起點。'
+        if (this.pickingStart || !this.pathStart) return '點地圖設定起點（模擬用；導航需以車輛位置為起點）。'
+        if (!this.pathStops.length) return '點地圖加入停靠點；點在站點上會對齊站點。'
+        return '繼續點擊追加停靠點，最後一點為終點。'
       }
       return '點擊加入頂點，雙擊結束繪製。'
+    },
+    startTitle() {
+      if (this.pickingStart) return '點選地圖設定起點'
+      if (!this.pathStart) return '尚未取得車輛位置'
+      if (this.pathStart.source === 'VEHICLE') return '車輛目前位置'
+      if (this.pathStart.source === 'STATION') return `站點 ${this.pathStart.stationName || this.pathStart.stationId}`
+      return '地圖座標（模擬）'
+    },
+    startDetail() {
+      if (this.pickingStart) return '點在站點上會對齊站點；或按「用車輛位置」。'
+      if (!this.pathStart) return this.vehiclePoseText
+      const position = `(${this.fmt(this.pathStart.x)}, ${this.fmt(this.pathStart.y)}) px`
+      if (this.pathStart.source !== 'VEHICLE') return `${position}・只能預覽，不能導航`
+      const locating = this.vehiclePosePng?.locatingError ? '・定位異常' : ''
+      return `${position}・${this.fmt(this.pathStart.theta)}°${locating}`
     },
     /** SignalR 推播的車輛 SLAM 位姿，以已儲存圖資的原點／解析度換算成 PNG 像素（同後端 SlamToPng）。 */
     vehiclePosePng() {
@@ -772,8 +875,8 @@ export default {
     navBlockReason() {
       if (this.planning) return '規劃中，請稍候。'
       if (!this.pathResult?.ok) return '請先規劃出完整路徑。'
-      if (this.pathStart?.source !== 'VEHICLE') return '起點需為車輛目前位置：請按「起點用車輛位置」後重新規劃。'
-      if (this.dimensionsDirty) return '車體尺寸尚未寫入系統參數，請先寫入或還原後重新規劃。'
+      if (this.pathStart?.source !== 'VEHICLE') return '起點不是車輛目前位置，只能預覽；按「用車輛位置」後即可導航。'
+      if (this.dimensionsDirty) return '車體尺寸尚未寫入系統參數（設定 › 車體）。'
       if (this.dirty) return '圖資有未儲存的變更，請先儲存並重新規劃。'
       return ''
     },
@@ -811,7 +914,7 @@ export default {
       return `${system.vehicleLengthCm} × ${system.vehicleWidthCm} cm${fork}`
     },
     footprintSummary() {
-      return `${this.effectiveVehicleLength} × ${this.pathVehicleWidth} cm，安全距離 ${this.pathSafetyMargin} cm`
+      return `${this.effectiveVehicleLength} × ${this.pathVehicleWidth} cm・安全 ${this.pathSafetyMargin} cm`
     },
     dimensionSourceLabel() {
       return DIMENSION_SOURCE_LABELS[this.dimensionSource] || '—'
@@ -822,12 +925,6 @@ export default {
       const lengthCm = fp.lengthCm + fp.safetyMarginCm * 2
       const widthCm = fp.widthCm + fp.safetyMarginCm * 2
       return `${lengthCm} × ${widthCm} cm（${this.fmt(fp.lengthPx)} × ${this.fmt(fp.widthPx)} px）`
-    },
-    statusLine() {
-      const name = this.mapName || this.mapId || '未命名地圖'
-      const img = this.hasImage ? '已載入底圖' : '無底圖'
-      const dirty = this.dirty ? ' · 未儲存' : ''
-      return `${name} · ${img}${dirty}`
     },
     updateTimeDisplay() {
       if (!this.updateTime) return '—'
@@ -849,6 +946,18 @@ export default {
     showFootprints() {
       this.renderPathOverlay()
     },
+    showStations(visible) {
+      this.stationLayer?.setVisible(visible)
+    },
+    showAreas(visible) {
+      this.areaLayer?.setVisible(visible)
+    },
+    showPath(visible) {
+      this.pathLayer?.setVisible(visible)
+    },
+    showVehicle(visible) {
+      this.vehicleLayer?.setVisible(visible)
+    },
     pathForkExtended() {
       this.onPlanningParameterChanged()
     },
@@ -868,14 +977,17 @@ export default {
       this.onPlanningParameterChanged()
     },
     pathAllowReverse() {
-      if (this.mode === 'path') this.schedulePlan()
+      this.schedulePlan()
     }
   },
-  mounted() {
+  async mounted() {
     this.initMap()
-    this.reloadFromServer()
     this.onSystemParameterChanged = (param) => this.syncDimensionsFromParameters(param)
     bus.on('ParameterChanged', this.onSystemParameterChanged)
+    await this.reloadFromServer()
+    await this.loadPathSettings()
+    this.renderVehicleOverlay()
+    await this.pollNavigationStatus()
   },
   beforeUnmount() {
     bus.off('ParameterChanged', this.onSystemParameterChanged)
@@ -1023,13 +1135,14 @@ export default {
         zIndex: 2
       })
       this.stationLayer = stationLayer
+      this.areaLayer = areaLayer
 
       this.pathSource = new VectorSource()
       this.pathLayer = new VectorLayer({
         source: this.pathSource,
         style: (f) => this.pathFeatureStyle(f),
         zIndex: 4,
-        visible: false
+        visible: this.showPath
       })
 
       this.vehicleSource = new VectorSource()
@@ -1037,7 +1150,7 @@ export default {
         source: this.vehicleSource,
         style: (f) => this.pathFeatureStyle(f),
         zIndex: 5,
-        visible: false
+        visible: this.showVehicle
       })
 
       this.olMap = new Map({
@@ -1099,7 +1212,7 @@ export default {
       this.pointerKey = this.olMap.on('pointermove', (evt) => {
         if (!evt.coordinate) return
         const p = this.fromOl(evt.coordinate)
-        this.cursorText = `${p.x.toFixed(1)}, ${p.y.toFixed(1)}`
+        this.cursorPixel = p
       })
 
       this.clickKey = this.olMap.on('singleclick', (evt) => {
@@ -1161,8 +1274,37 @@ export default {
       this.imageObjectUrl = null
       this.pendingLocalFile = null
     },
+    /** 開啟設定抽屜；不指定分頁時沿用上次的分頁。 */
+    openSettings(section) {
+      if (section) this.settingsSection = section
+      this.settingsVisible = true
+    },
+    /** 右側分頁與工具連動：「路徑導航」對應路徑工具，回到「圖資」時離開路徑工具。 */
+    selectSideTab(tab) {
+      if (tab === 'route' && this.mode !== 'path') this.setMode('path')
+      else if (tab === 'map' && this.mode === 'path') this.setMode('select')
+      else this.sideTab = tab
+    },
+    setLayerVisible(key, visible) {
+      this[key] = visible
+    },
+    filterByKeyword(items) {
+      const keyword = this.listFilter.trim().toLowerCase()
+      if (!keyword) return items
+      return items.filter((item) => `${item.id} ${item.name || ''}`.toLowerCase().includes(keyword))
+    },
+    clearSelection() {
+      this.selected = null
+      this.syncSelectHighlight()
+    },
+    stopTitle(stop) {
+      if (stop.source === 'STATION') return `站點 ${stop.stationName || stop.stationId}`
+      return `座標 (${this.fmt(stop.x)}, ${this.fmt(stop.y)})`
+    },
     setMode(id) {
       this.mode = id
+      this.sideTab = id === 'path' ? 'route' : 'map'
+      if (id !== 'path') this.pickingStart = false
       if (!this.olMap) return
 
       if (this.drawInteraction) {
@@ -1174,12 +1316,7 @@ export default {
       this.selectInteraction?.setActive(selecting)
       this.translateInteraction?.setActive(selecting)
 
-      const planningPath = id === 'path'
-      this.pathLayer?.setVisible(planningPath)
-      this.vehicleLayer?.setVisible(planningPath)
-      this.refreshCostmapLayer()
-      this.renderVehicleOverlay()
-      if (planningPath) this.enterPathMode()
+      if (id === 'path') this.enterPathMode()
 
       if (id === 'area') {
         if (!this.hasImage) {
@@ -1542,7 +1679,7 @@ export default {
     },
     async saveAll() {
       if (!this.mapId.trim()) {
-        this.settingsOpen = ['settings']
+        this.openSettings('map')
         this.notify('請先填寫地圖編號。', 'error')
         return
       }
@@ -1570,11 +1707,11 @@ export default {
         this.pendingLocalFile = null
         this.dirty = false
         this.notify(result.description || '已儲存。', 'ok')
-        if (this.mode === 'path') {
-          this.refreshCostmapLayer()
-          this.schedulePlan()
-          await this.loadPathSettings()
-        }
+        this.refreshCostmapLayer()
+        await this.loadPathSettings()
+        this.renderVehicleOverlay()
+        if (this.mode === 'path' && !this.pathStart) await this.useVehicleAsStart({ silent: true })
+        this.schedulePlan()
       } finally {
         this.saving = false
       }
@@ -1609,16 +1746,17 @@ export default {
     strategyLabel(strategy) {
       return STRATEGY_LABELS[strategy] || strategy || '—'
     },
-    describeEndpoint(endpoint, placeholder) {
-      if (!endpoint) return placeholder
-      if (endpoint.source === 'VEHICLE') return `車輛目前位置 (${this.fmt(endpoint.x)}, ${this.fmt(endpoint.y)})`
-      if (endpoint.source === 'STATION') return `站點 ${endpoint.stationName || endpoint.stationId} (${this.fmt(endpoint.x)}, ${this.fmt(endpoint.y)})`
-      return `座標 (${this.fmt(endpoint.x)}, ${this.fmt(endpoint.y)})`
-    },
+    /** 進入路徑工具：起點未設定時預設用車輛目前位置（取不到時改為點地圖）。 */
     async enterPathMode() {
-      await this.loadPathSettings()
       await this.pollNavigationStatus()
+      if (!this.pathStart && !this.navigationActive) await this.useVehicleAsStart({ silent: true })
+      else await this.loadPathSettings()
       this.renderPathOverlay()
+    },
+    pickStartOnMap() {
+      if (this.blockedByNavigation()) return
+      if (this.mode !== 'path') this.setMode('path')
+      this.pickingStart = true
     },
     /** 導航執行中鎖住規劃相關操作，避免畫面路徑與車上執行的路徑不一致。 */
     blockedByNavigation() {
@@ -1694,7 +1832,7 @@ export default {
         this.navStatus = status
         if (wasActive && !this.navigationActive) {
           this.notify(status.message || '導航已結束', status.state === 'SUCCEEDED' ? 'ok' : 'warning')
-          if (this.mode === 'path') this.renderPathOverlay()
+          this.renderPathOverlay()
         }
       }
       if (this.navigationActive) this.startNavPolling()
@@ -1705,7 +1843,7 @@ export default {
       if (!this.vehicleSource) return
       this.vehicleSource.clear()
       const pose = this.vehiclePosePng
-      if (!pose || this.mode !== 'path') return
+      if (!pose) return
       const resolution = this.slamCalibration.resolution
 
       const cmToPx = (cm) => Number(cm) / 100 / resolution
@@ -1724,8 +1862,9 @@ export default {
         }
         addFeature(new Polygon([this.footprintRing(pose.x, pose.y, pose.thetaDeg, bodyLengthPx, bodyWidthPx)]), 'vehicle-footprint')
       }
-      const arrowLength = Math.max(bodyLengthPx * 0.6, 12)
-      addFeature(new LineString(this.headingArrow(pose.x, pose.y, pose.thetaDeg, arrowLength)), 'vehicle-heading')
+      const arrow = this.headingArrow(pose.x, pose.y, pose.thetaDeg, this.headingArrowLength(bodyLengthPx))
+      addFeature(new LineString(arrow), 'vehicle-heading')
+      addFeature(new Point(arrow[1]), 'vehicle-heading-tip', { headingDeg: pose.thetaDeg })
       addFeature(new Point([pose.x, pose.y]), 'vehicle', { label: locatingError ? 'AGV（定位異常）' : 'AGV' })
     },
     startNavPolling() {
@@ -1749,12 +1888,10 @@ export default {
         settings.vehicleDimensionSource || '',
         !this.pathSettingsLoaded
       )
-      if (!this.pathSettingsLoaded) {
-        this.pathSafetyMargin = settings.safetyMarginCm
-        this.pathUnknownAsObstacle = settings.unknownAsObstacle
-        this.pathAllowReverse = settings.allowReverse !== false
-        this.pathSettingsLoaded = true
-      }
+      this.pathSafetyMargin = settings.safetyMarginCm
+      this.pathUnknownAsObstacle = settings.unknownAsObstacle
+      this.pathAllowReverse = settings.allowReverse !== false
+      this.pathSettingsLoaded = true
       return settings
     },
     /**
@@ -1848,17 +1985,19 @@ export default {
         vehicleWidthCm: Number(this.pathVehicleWidth)
       }
     },
-    async useVehicleAsStart() {
+    /** 起點設為車輛目前位置；silent 時取不到位置不提示，改讓使用者點地圖設定起點。 */
+    async useVehicleAsStart({ silent = false } = {}) {
       if (this.blockedByNavigation()) return
-      if (this.mode !== 'path') this.setMode('path')
       this.loadingVehiclePose = true
       try {
         const settings = await this.loadPathSettings()
         const pose = settings?.vehiclePose
         if (!pose) {
-          this.notify('取不到車輛位置：需車輛已定位，且圖資已設定原點並儲存。', 'warning')
+          if (!silent) this.notify('取不到車輛位置：需車輛已定位，且圖資已設定原點並儲存。', 'warning')
+          if (!this.pathStart) this.pickingStart = true
           return
         }
+        this.pickingStart = false
         this.pathStart = { source: 'VEHICLE', x: pose.x, y: pose.y, theta: pose.thetaDeg }
         this.pathResult = null
         this.renderPathOverlay()
@@ -1892,13 +2031,12 @@ export default {
         ? { source: 'STATION', stationId: station.id, stationName: station.name, x: point.x, y: point.y, theta: station.theta ?? 0 }
         : { source: 'POINT', x: point.x, y: point.y }
 
-      if (!this.pathStart) {
+      if (this.pickingStart || !this.pathStart) {
+        this.pickingStart = false
         this.pathStart = endpoint
-        this.pathStops = []
-        this.pathResult = null
-        this.pathStartHeadingEnabled = false
+        this.pathStartHeadingEnabled = endpoint.source === 'STATION'
         this.pathStartHeading = endpoint.theta ?? 0
-        this.renderPathOverlay()
+        this.onStopsChanged(true)
         return
       }
       if (this.pathStops.length >= MAX_PATH_STOPS) {
@@ -1913,16 +2051,18 @@ export default {
       })
       this.onStopsChanged(true)
     },
+    /** 清除停靠點與結果；起點回到車輛目前位置。 */
     clearPath() {
       if (this.blockedByNavigation()) return
       clearTimeout(this.planTimer)
       this.planSequence++
-      this.pathStart = null
       this.pathStops = []
       this.pathResult = null
       this.planning = false
       this.planningLeg = 0
+      if (this.pathStart?.source !== 'VEHICLE') this.pathStart = null
       this.renderPathOverlay()
+      this.useVehicleAsStart({ silent: true })
     },
     removeStop(index) {
       if (this.blockedByNavigation()) return
@@ -1953,7 +2093,7 @@ export default {
       if (immediate === true) this.runPlan()
       else this.schedulePlan()
     },
-    /** 規劃參數已存檔生效：面板上的安全距離／未知區／倒車改用新預設值，並重新預覽與規劃。 */
+    /** 規劃參數已存檔生效：同步安全距離／未知區／倒車，並重新預覽與規劃。 */
     onPlanningOptionsSaved(options) {
       if (!options) return
       this.pathSafetyMargin = options.SafetyMarginCm
@@ -1963,7 +2103,6 @@ export default {
     },
     onPlanningParameterChanged() {
       this.renderVehicleOverlay()
-      if (this.mode !== 'path') return
       if (this.showCostmap) {
         clearTimeout(this.costmapTimer)
         this.costmapTimer = setTimeout(() => this.refreshCostmapLayer(), 500)
@@ -2046,7 +2185,7 @@ export default {
         this.olMap.removeLayer(this.costmapLayer)
         this.costmapLayer = null
       }
-      if (!this.showCostmap || this.mode !== 'path' || !this.hasImage) return
+      if (!this.showCostmap || !this.hasImage) return
 
       const source = new ImageStatic({
         url: MrmpPathAPI.CostmapUrl({
@@ -2078,6 +2217,10 @@ export default {
       ].map(([along, across]) => [x + along * cos - across * sin, y + along * sin + across * cos])
       corners.push(corners[0])
       return corners
+    },
+    /** 朝向線畫到車頭（車長一半）；箭頭以固定螢幕大小另外畫，避免小車在低解析度圖資上線條比車身還長。 */
+    headingArrowLength(bodyLengthPx) {
+      return bodyLengthPx > 0 ? bodyLengthPx / 2 : 4
     },
     headingArrow(x, y, headingDeg, lengthPx) {
       const heading = (Number(headingDeg) * Math.PI) / 180
@@ -2179,7 +2322,7 @@ export default {
         }
       }
 
-      const arrowLength = Math.max(lengthPx * 0.6, 12)
+      const arrowLength = this.headingArrowLength(lengthPx)
       const lastStopIndex = this.pathStops.length - 1
       const endpoints = [
         { endpoint: this.pathStart, role: 'start', isStart: true, label: '起' },
@@ -2197,7 +2340,9 @@ export default {
           if (lengthPx > 0 && widthPx > 0) {
             this.addPathFeature(new Polygon([this.footprintRing(endpoint.x, endpoint.y, heading, lengthPx, widthPx)]), `${role}-footprint`)
           }
-          this.addPathFeature(new LineString(this.headingArrow(endpoint.x, endpoint.y, heading, arrowLength)), 'heading', { headingDeg: heading })
+          const arrow = this.headingArrow(endpoint.x, endpoint.y, heading, arrowLength)
+          this.addPathFeature(new LineString(arrow), 'heading', { headingDeg: heading })
+          this.addPathFeature(new Point(arrow[1]), 'heading-tip', { headingDeg: heading })
         }
         this.addPathFeature(new Point([endpoint.x, endpoint.y]), role, { label })
       }
@@ -2218,6 +2363,19 @@ export default {
           count++
         }
       }
+    },
+    /** 朝向箭頭：OL 的 rotation 以「上方」為 0、順時針為正；地圖朝向以 +X 為 0、逆時針為正。 */
+    headingTipStyle(headingDeg, color) {
+      return new Style({
+        image: new RegularShape({
+          points: 3,
+          radius: 5,
+          rotation: Math.PI / 2 - (Number(headingDeg) * Math.PI) / 180,
+          rotateWithView: true,
+          fill: new Fill({ color }),
+          stroke: new Stroke({ color: '#ffffff', width: 1 })
+        })
+      })
     },
     pathFeatureStyle(feature) {
       const role = feature.get('role')
@@ -2268,6 +2426,10 @@ export default {
           })
         case 'heading':
           return new Style({ stroke: new Stroke({ color: '#1f2937', width: 2 }) })
+        case 'heading-tip':
+          return this.headingTipStyle(feature.get('headingDeg'), '#1f2937')
+        case 'vehicle-heading-tip':
+          return this.headingTipStyle(feature.get('headingDeg'), feature.get('locatingError') ? '#6b7280' : '#7c3aed')
         case 'vehicle-footprint':
           return new Style({
             fill: new Fill({ color: feature.get('locatingError') ? 'rgba(107, 114, 128, 0.25)' : 'rgba(124, 58, 237, 0.28)' }),
@@ -2345,67 +2507,172 @@ export default {
 }
 </script>
 
+
 <style scoped lang="scss">
 .mrmp-map-editor {
-  --line: #c5ced8;
+  --line: #d5dde5;
+  --line-strong: #c0cad5;
   --ink: #1b2430;
   --muted: #5d6b7a;
-  --surface: #f4f6f8;
+  --surface: #eef2f6;
   --panel: #ffffff;
+  --accent: #0e7490;
+  --accent-soft: #e6f4f7;
+  --warn: #b45309;
+  --warn-soft: #fff7e6;
+  --danger: #dc2626;
   height: 100%;
   display: grid;
   grid-template-rows: auto 1fr;
   background: var(--surface);
   color: var(--ink);
   font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+  text-align: left;
 }
 
-.editor-header {
+.btn-icon {
+  margin-right: 6px;
+}
+
+.unit {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.muted-line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.empty-hint {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.notice {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  &.warn {
+    background: var(--warn-soft);
+    color: var(--warn);
+    border: 1px solid #f5d9a8;
+  }
+}
+
+/* ---------- 頂列 ---------- */
+.topbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 20px;
+  gap: 8px 16px;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 16px;
+  padding: 8px 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
 
-.header-identity {
+.topbar-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
   h1 {
     margin: 0;
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 650;
-    letter-spacing: 0.02em;
+    white-space: nowrap;
   }
 }
 
-.header-status {
-  margin: 4px 0 0;
+.map-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(46vw, 460px);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: #f6f8fa;
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+  &:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+}
+
+.map-chip-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.map-chip-meta {
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: min(60vw, 520px);
 }
 
-.header-actions {
+.chip-warn {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--danger);
+  flex: none;
+}
+
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  &.saved {
+    color: #15803d;
+  }
+  &.unsaved {
+    color: var(--warn);
+    i {
+      font-size: 8px;
+    }
+  }
+}
+
+.topbar-actions {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  .el-button + .el-button {
+    margin-left: 0;
+  }
 }
 
 .file-btn {
   height: 32px;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 0 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 4px;
-  background: #eef2f5;
+  background: var(--panel);
   color: var(--ink);
   font-size: 14px;
   cursor: pointer;
@@ -2413,22 +2680,22 @@ export default {
     display: none;
   }
   &:hover {
-    background: #e4ebf0;
+    color: var(--accent);
+    border-color: var(--accent);
   }
 }
 
-.more-caret {
-  margin-left: 4px;
-  font-size: 11px;
-  opacity: 0.7;
+:deep(.danger-item) {
+  color: var(--danger);
 }
 
+/* ---------- 主區 ---------- */
 .editor-main {
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: 1fr 360px;
   &.panel-collapsed {
-    grid-template-columns: 1fr 36px;
+    grid-template-columns: 1fr 28px;
   }
 }
 
@@ -2436,10 +2703,13 @@ export default {
   min-height: 0;
   position: relative;
   background: #cfd6de;
+  overflow: hidden;
 
   :deep(.ol-zoom) {
-    top: 12px;
-    left: 12px;
+    top: auto;
+    left: auto;
+    right: 12px;
+    bottom: 52px;
     z-index: 2;
   }
 }
@@ -2482,629 +2752,661 @@ export default {
   }
 }
 
-.mode-bar {
+.empty-icon {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 36px;
+  color: var(--accent);
+}
+
+.tool-rail {
   position: absolute;
-  left: 50%;
   top: 12px;
-  transform: translateX(-50%);
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(27, 36, 48, 0.12);
+}
+
+.tool-btn {
+  width: 52px;
+  height: 50px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  i {
+    font-size: 18px;
+  }
+  &:hover {
+    background: #f1f5f9;
+    color: var(--ink);
+  }
+  &.active {
+    background: var(--accent);
+    color: #fff;
+  }
+}
+
+.tool-hint {
+  position: absolute;
+  top: 12px;
+  left: 82px;
   z-index: 3;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
   align-items: center;
-  justify-content: center;
-  max-width: calc(100% - 96px);
-  padding: 8px 10px;
+  gap: 8px 12px;
+  max-width: calc(100% - 100px);
+  padding: 6px 12px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(27, 36, 48, 0.08);
-}
-
-.mode-seg {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow: hidden;
-  background: #eef2f5;
-}
-
-.mode-btn {
-  border: 0;
-  background: transparent;
-  padding: 6px 14px;
-  font-size: 13px;
-  color: var(--muted);
-  cursor: pointer;
-  &.active {
-    background: #1f3a4d;
-    color: #fff;
-  }
-  &:not(.active):hover {
-    background: #e2e8ee;
+  box-shadow: 0 4px 14px rgba(27, 36, 48, 0.1);
+  p {
+    margin: 0;
+    font-size: 12px;
     color: var(--ink);
   }
 }
 
-.mode-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.mode-defaults {
-  display: inline-flex;
-  gap: 8px;
+.tool-options {
+  display: flex;
   align-items: center;
-  .unit {
-    font-size: 12px;
-    color: var(--muted);
+  gap: 6px;
+  .el-input-number {
+    width: 96px;
   }
 }
 
-.coords {
+.tool-select {
+  width: 130px;
+}
+
+.map-corner {
   position: absolute;
   right: 12px;
   bottom: 12px;
-  z-index: 2;
-  padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.94);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.coords {
+  display: grid;
+  gap: 1px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.coords-slam {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.corner-btn {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
   font-size: 12px;
-  color: var(--muted);
-  pointer-events: none;
-}
-
-.right-panel {
-  position: relative;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.panel-toggle {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  z-index: 5;
-  transform: translate(-100%, -50%);
-  width: 28px;
-  height: 56px;
-  border: 1px solid var(--line);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
-  background: var(--panel);
-  color: var(--muted);
-  font-size: 18px;
-  line-height: 1;
-  padding: 0;
   cursor: pointer;
-  box-shadow: -2px 0 8px rgba(27, 36, 48, 0.06);
+  box-shadow: 0 2px 8px rgba(27, 36, 48, 0.1);
   &:hover {
-    color: var(--ink);
-    background: #f3f7fa;
+    color: var(--accent);
+    border-color: var(--accent);
   }
 }
 
-.editor-main.panel-collapsed .panel-toggle {
-  /* 收合後按鈕留在窄欄內，避免被 overflow／邊界裁掉 */
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 28px;
-  height: 56px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: none;
+.layer-menu {
+  display: grid;
+  gap: 8px;
+  text-align: left;
 }
 
-.panel-body {
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 14px 18px;
+.layer-row {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
 }
 
-.list-tabs {
-  :deep(.el-tabs__header) {
-    margin-bottom: 8px;
-  }
-  :deep(.el-tabs__item) {
-    font-size: 13px;
-  }
-}
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-bottom: 10px;
+.legend-block {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
+.swatch {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  flex: none;
+}
+
 .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* ---------- 右側面板 ---------- */
+.side-panel {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+.panel-toggle {
+  position: absolute;
+  top: 50%;
+  left: -14px;
+  z-index: 5;
+  width: 14px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+  transform: translateY(-50%);
+  &:hover {
+    color: var(--accent);
+  }
+}
+
+.side-panel.collapsed .panel-toggle {
+  left: 0;
+  width: 28px;
+  border-radius: 0;
+  border: 0;
+}
+
+.panel-inner {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.side-tab {
+  position: relative;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  &:hover {
+    color: var(--ink);
+  }
+  &.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+}
+
+.live-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  display: inline-block;
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
 }
 
-.swatch {
-  width: 12px;
-  height: 8px;
-  border-radius: 2px;
-  display: inline-block;
-  border: 1px solid rgba(51, 65, 85, 0.35);
+.panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
 }
 
-.list {
+.list-switch {
+  display: flex;
+  margin-bottom: 10px;
+  :deep(.el-radio-button) {
+    flex: 1;
+  }
+  :deep(.el-radio-button__inner) {
+    width: 100%;
+  }
+}
+
+.list-search {
+  margin-bottom: 8px;
+}
+
+.inspector {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  strong {
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+}
+
+.form-grid {
   display: grid;
-  gap: 8px;
+  grid-template-columns: 64px 1fr;
+  gap: 6px 8px;
+  align-items: center;
+  label {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  :deep(.el-input-number),
+  :deep(.el-select) {
+    width: 100%;
+  }
+  &.wide {
+    grid-template-columns: 150px 1fr;
+  }
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.item-list {
+  display: grid;
+  gap: 2px;
 }
 
 .item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
   text-align: left;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 9px 10px;
   cursor: pointer;
-  background: #fafcfd;
-  color: inherit;
+  &:hover {
+    background: #f4f7fa;
+  }
   &.selected {
-    border-color: #1f3a4d;
-    box-shadow: inset 0 0 0 1px #1f3a4d;
-    background: #f3f7fa;
-  }
-  strong {
-    display: block;
-    font-size: 13px;
-  }
-  small {
-    color: var(--muted);
-    font-size: 12px;
+    border-color: var(--accent);
+    background: var(--accent-soft);
   }
 }
 
-.settings-collapse {
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  :deep(.el-collapse-item__header) {
+.item-main {
+  display: grid;
+  min-width: 0;
+  strong {
     font-size: 13px;
     font-weight: 600;
-    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  small {
+    color: var(--muted);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ---------- 路徑導航 ---------- */
+.step {
+  padding: 4px 0 14px;
+  & + .step {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.step-no {
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+
+.step-title {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.footprint-chip {
+  max-width: 170px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f6f8fa;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  &:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+}
+
+.route-point {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 4px 6px 0;
+  &:not(:last-of-type)::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    top: 30px;
+    bottom: -6px;
+    border-left: 2px dotted var(--line-strong);
+  }
+  &.failed .point-title {
+    color: var(--danger);
+  }
+  &.picking {
+    border-radius: 6px;
+    background: var(--warn-soft);
+  }
+}
+
+.point-badge {
+  width: 22px;
+  height: 22px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  flex: none;
+  &.start {
+    background: #16a34a;
+  }
+  &.via {
+    background: #2563eb;
+  }
+  &.goal {
+    background: var(--danger);
+  }
+}
+
+.point-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  small {
+    color: var(--muted);
+    font-size: 11px;
+    &.warn {
+      color: var(--warn);
+    }
+  }
+}
+
+.point-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.point-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px 32px;
+  .el-input-number {
+    width: 100px;
+  }
+  &.inline {
+    margin: 0;
+    min-height: 24px;
+  }
+}
+
+.point-actions {
+  display: inline-flex;
+  flex: none;
+  .el-button {
+    padding: 4px;
+  }
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+}
+
+.inline-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.result-line {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f6f8fa;
+  color: var(--muted);
+  font-size: 13px;
+  &.busy {
+    color: var(--accent);
+  }
+}
+
+.spin {
+  display: inline-block;
+  margin-right: 4px;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.result-summary {
+  border-radius: 8px;
+  &.ok {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 10px 4px;
+    background: #ecfdf3;
+    border: 1px solid #bbf7d0;
+  }
+  &.fail {
+    display: flex;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #991b1b;
+    > i {
+      font-size: 18px;
+    }
+    strong {
+      font-size: 13px;
+    }
+    p {
+      margin: 2px 0;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    small {
+      color: var(--muted);
+      font-size: 11px;
+    }
+  }
+}
+
+.metric {
+  display: grid;
+  justify-items: center;
+  b {
+    font-size: 17px;
+    font-variant-numeric: tabular-nums;
+  }
+  span {
+    color: var(--muted);
+    font-size: 11px;
+  }
+  & + .metric {
+    border-left: 1px solid #d1fadf;
+  }
+}
+
+.result-warnings {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.legend-dash {
+  display: inline-block;
+  width: 18px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px dashed #ea580c;
+}
+
+.result-detail {
+  margin-top: 8px;
+  border-top: 0;
+  :deep(.el-collapse-item__header) {
+    height: 32px;
+    font-size: 12px;
+    color: var(--muted);
   }
   :deep(.el-collapse-item__content) {
     padding-bottom: 8px;
   }
 }
 
-.field {
+.detail-list {
   display: grid;
-  gap: 4px;
-  margin-bottom: 10px;
-  span {
-    font-size: 12px;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  dt {
     color: var(--muted);
   }
-}
-
-.tip {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin-left: 4px;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  font-size: 10px;
-  color: var(--muted);
-  cursor: help;
-}
-
-.xy-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.hint {
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.45;
-  margin: 0;
-  &.muted {
-    opacity: 0.85;
-  }
-}
-
-.pick-hint {
-  padding: 8px 0 0;
-}
-
-.edit-box {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-
-.edit-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  h3 {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 650;
-  }
-}
-
-:deep(.danger-item) {
-  color: #9f1239;
-}
-
-.path-panel {
-  gap: 10px;
-}
-
-.path-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  h3 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 650;
-  }
-}
-
-.path-sub {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.path-alert {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid #f5c26b;
-  border-radius: 6px;
-  background: #fff8e8;
-  color: #8a5a00;
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.endpoint-card {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 9px 10px;
-  background: #fafcfd;
-  display: grid;
-  gap: 6px;
-}
-
-.endpoint-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.endpoint-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  display: inline-block;
-  &.start {
-    background: #16a34a;
-  }
-  &.goal {
-    background: #dc2626;
-  }
-  &.vehicle {
-    background: #7c3aed;
-  }
-}
-
-.vehicle-pose-line {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: #5b21b6;
-  &.missing {
-    color: var(--muted);
-  }
-  &.warn {
-    color: #b45309;
-  }
-}
-
-.endpoint-value {
-  font-size: 13px;
-  color: var(--ink);
-  word-break: break-all;
-}
-
-.stop-count {
-  margin-left: auto;
-  font-weight: 400;
-}
-
-.stop-row {
-  display: grid;
-  gap: 4px;
-  padding: 6px 0 2px;
-  border-top: 1px dashed var(--line);
-  &.failed {
-    background: rgba(220, 38, 38, 0.06);
-    border-top-color: #dc2626;
-  }
-}
-
-.stop-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  :deep(.el-button) {
-    padding: 0 4px;
-    margin-left: 0;
-  }
-}
-
-.stop-index {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #2563eb;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  &.last {
-    background: #dc2626;
-  }
-}
-
-.stop-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  word-break: break-all;
-}
-
-.stop-actions {
-  flex: none;
-  display: inline-flex;
-}
-
-.heading-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  :deep(.el-input-number) {
-    width: 120px;
-  }
-}
-
-.vehicle-dimension-block {
-  display: grid;
-  gap: 8px;
-  padding: 8px;
-  margin-bottom: 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  &.dirty {
-    border-color: #e6a23c;
-    background: rgba(230, 162, 60, 0.06);
-  }
-  .field {
-    margin-bottom: 0;
-  }
-}
-
-.dimension-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.dimension-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.options-btn {
-  width: 100%;
-  margin-top: 6px;
-}
-
-.warn-text {
-  color: #b45309;
-  margin: 0;
-}
-
-.switch-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--ink);
-  margin-bottom: 6px;
-}
-
-.display-toggles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-}
-
-.costmap-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-
-.plan-btn {
-  width: 100%;
-}
-
-.path-result {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px;
-  display: grid;
-  gap: 8px;
-  &.ok {
-    border-color: #7cc4b0;
-    background: #f2fbf8;
-  }
-  &.fail {
-    border-color: #f0a3a3;
-    background: #fff5f5;
-  }
-}
-
-.nav-card {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px;
-  display: grid;
-  gap: 8px;
-  &.nav-running,
-  &.nav-stopping {
-    border-color: #a78bfa;
-    background: #f7f4ff;
-  }
-  &.nav-failed {
-    border-color: #f0a3a3;
-  }
-  .plan-btn {
+  dd {
     margin: 0;
   }
-}
-
-.nav-legs {
-  margin: 0;
-  padding-left: 20px;
-  display: grid;
-  gap: 2px;
-  font-size: 12px;
-  li span {
-    margin-right: 6px;
-  }
-  small {
-    color: var(--muted);
-  }
-  .leg-running {
-    color: #6d28d9;
-    font-weight: 600;
-  }
-  .leg-succeeded small {
-    color: #15803d;
-  }
-  .leg-failed {
-    color: #dc2626;
-  }
-}
-
-.result-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  strong {
-    font-size: 14px;
-  }
-  small {
-    color: var(--muted);
-    font-size: 12px;
-  }
-}
-
-.result-message {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #9f1239;
-}
-
-.result-stats {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 10px;
-  div {
-    display: grid;
-    gap: 2px;
-  }
-  span {
-    font-size: 11px;
-    color: var(--muted);
-  }
-  b {
-    font-size: 13px;
-    font-weight: 600;
-  }
-}
-
-.result-warnings {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: #8a5a00;
 }
 
 .waypoint-table-wrap {
   max-height: 220px;
+  margin-bottom: 8px;
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
 }
 
 .waypoint-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
-  .reverse-cell {
-    color: #ea580c;
-    font-weight: 600;
-  }
-  .stop-point {
-    background: rgba(37, 99, 235, 0.07);
-  }
-  .stop-badge {
-    margin-left: 4px;
-    padding: 0 4px;
-    border-radius: 3px;
-    background: #2563eb;
-    color: #fff;
-    font-size: 10px;
-    white-space: nowrap;
-  }
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   th,
   td {
     padding: 4px 6px;
@@ -3119,28 +3421,168 @@ export default {
     color: var(--muted);
     font-weight: 600;
   }
+  .stop-point td {
+    background: #eff6ff;
+  }
+  .reverse-cell {
+    color: #ea580c;
+  }
+}
+
+.stop-badge {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 10px;
+}
+
+.nav-message {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.nav-legs {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  li {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: #f6f8fa;
+    font-size: 12px;
+    small {
+      color: var(--muted);
+    }
+  }
+  .leg-running {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .leg-succeeded small {
+    color: #15803d;
+  }
+  .leg-failed {
+    background: #fef2f2;
+    color: var(--danger);
+  }
+}
+
+.action-bar {
+  flex: none;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 -4px 12px rgba(27, 36, 48, 0.05);
+}
+
+.action-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.action-row {
+  display: flex;
+  gap: 8px;
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+}
+
+.action-main {
+  flex: 1;
+  width: 100%;
+}
+
+/* ---------- 設定抽屜 ---------- */
+.settings-tabs {
+  :deep(.el-tabs__header) {
+    margin-bottom: 12px;
+  }
+}
+
+.tab-label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  .muted-line {
+    flex: 1 1 100%;
+  }
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+}
+
+.vehicle-settings {
+  text-align: left;
+}
+
+.vehicle-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 @media (max-width: 1100px) {
   .editor-main {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(48vh, 1fr) auto;
+    &.panel-collapsed {
+      grid-template-columns: 1fr;
+    }
   }
-  .right-panel {
+  .side-panel {
     border-left: 0;
     border-top: 1px solid var(--line);
-    max-height: 42vh;
+    max-height: 46vh;
+    flex-direction: column;
   }
-  .right-panel.collapsed {
-    max-height: 40px;
+  .side-panel.collapsed {
+    max-height: 28px;
   }
-  .panel-toggle {
+  .panel-toggle,
+  .side-panel.collapsed .panel-toggle {
     position: static;
-    transform: none;
     width: 100%;
-    border-radius: 0;
+    height: 28px;
     border: 0;
     border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    transform: none;
+  }
+  .map-chip-meta {
+    display: none;
+  }
+}
+</style>
+
+<style lang="scss">
+/* 設定抽屜不遮罩：讓地圖在抽屜開啟時仍可操作 */
+.mrmp-settings-overlay {
+  pointer-events: none;
+  .el-drawer {
+    pointer-events: auto;
   }
 }
 </style>
