@@ -33,7 +33,7 @@ const MrmpPathAPI = {
   },
 
   /**
-   * 開始導航：把規劃結果逐段送到車上執行（沿用本地走行任務流程）。
+   * 開始導航：後端把整趟規劃結果組成一筆本地走行任務送到車上執行。
    * @param {{ mapRevision: number, vehicleLengthCm: number, vehicleWidthCm: number, forkExtended: boolean, legs: Array }} request
    */
   Navigate(request) {
