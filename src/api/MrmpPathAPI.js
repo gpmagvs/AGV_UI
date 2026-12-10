@@ -21,6 +21,33 @@ const MrmpPathAPI = {
       .catch((err) => err?.response?.data || { ok: false, code: 'REQUEST_FAILED', message: '規劃請求失敗，請確認車載系統連線。' })
   },
 
+  /** 目前生效的規劃參數、程式預設值與參數檔位置；options／defaults 欄位為 PascalCase（同參數檔）。 */
+  GetOptions() {
+    return axios_entity
+      .get('api/MrmpPath/options')
+      .then((ret) => ret.data)
+      .catch((err) => err?.response?.data || { ok: false, message: '讀取規劃參數失敗，請確認車載系統連線。' })
+  },
+
+  /**
+   * 儲存規劃參數到車上參數目錄並立即生效；需送完整參數。
+   * @param {object} options MrmpPathPlanningOptions（PascalCase）
+   */
+  SaveOptions(options) {
+    return axios_entity
+      .put('api/MrmpPath/options', options)
+      .then((ret) => ret.data)
+      .catch((err) => err?.response?.data || { ok: false, message: '儲存規劃參數失敗，請確認車載系統連線。' })
+  },
+
+  /** 刪除參數檔，回到程式預設值。 */
+  ResetOptions() {
+    return axios_entity
+      .delete('api/MrmpPath/options')
+      .then((ret) => ret.data)
+      .catch((err) => err?.response?.data || { ok: false, message: '還原規劃參數失敗，請確認車載系統連線。' })
+  },
+
   /**
    * 將車長／車寬（叉車含牙叉伸出車長）寫回系統參數，與系統設定頁共用同一份參數。
    * @param {{ vehicleLengthCm?: number, vehicleWidthCm?: number, forkExtendedLengthCm?: number }} dimensions

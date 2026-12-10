@@ -246,8 +246,16 @@
                 <span>允許倒車（窄道入站／退出死巷）</span>
               </div>
               <p class="hint muted">尺寸來源：{{ dimensionSourceLabel }}；系統設定頁修改後會自動同步。</p>
+              <el-button size="small" class="options-btn" @click="planningOptionsVisible = true">
+                進階規劃參數（靠牆、限速、倒車代價、導航速度…）
+              </el-button>
             </el-collapse-item>
           </el-collapse>
+          <MrmpPathOptionsDialog
+            v-model="planningOptionsVisible"
+            :navigation-active="navigationActive"
+            @saved="onPlanningOptionsSaved"
+          />
 
           <div class="display-toggles">
             <div class="switch-row">
@@ -562,6 +570,7 @@ import { unByKey } from 'ol/Observable'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import MrmpMapAPI from '@/api/MrmpMapAPI.js'
 import MrmpPathAPI from '@/api/MrmpPathAPI.js'
+import MrmpPathOptionsDialog from '@/components/MrmpMap/MrmpPathOptionsDialog.vue'
 import bus from '@/event-bus'
 import { AGVStatusStore } from '@/store'
 
@@ -614,6 +623,7 @@ const AREA_LABELS = {
 
 export default {
   name: 'MrmpMapEditorView',
+  components: { MrmpPathOptionsDialog },
   data() {
     return {
       modes: [
@@ -689,6 +699,7 @@ export default {
       dimensionSource: '',
       pathSettingsLoaded: false,
       pathSettingsOpen: [],
+      planningOptionsVisible: false,
       showCostmap: false,
       showFootprints: true,
       planning: false,
@@ -1942,6 +1953,14 @@ export default {
       if (immediate === true) this.runPlan()
       else this.schedulePlan()
     },
+    /** 規劃參數已存檔生效：面板上的安全距離／未知區／倒車改用新預設值，並重新預覽與規劃。 */
+    onPlanningOptionsSaved(options) {
+      if (!options) return
+      this.pathSafetyMargin = options.SafetyMarginCm
+      this.pathUnknownAsObstacle = !!options.UnknownAsObstacle
+      this.pathAllowReverse = options.AllowReverse !== false
+      this.onPlanningParameterChanged()
+    },
     onPlanningParameterChanged() {
       this.renderVehicleOverlay()
       if (this.mode !== 'path') return
@@ -2916,6 +2935,11 @@ export default {
 .dimension-actions {
   display: flex;
   gap: 6px;
+}
+
+.options-btn {
+  width: 100%;
+  margin-top: 6px;
 }
 
 .warn-text {
