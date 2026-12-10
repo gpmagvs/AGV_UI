@@ -366,6 +366,9 @@
               >
                 開始導航
               </el-button>
+              <p v-if="pathResult && pathResult.legCount > 1" class="hint muted">
+                整趟路徑一次下發給車輛，中途停靠點不停車。
+              </p>
               <p v-if="navStatus && navStatus.navigationId && navStatus.message" class="result-message">
                 上次導航：{{ navStatus.message }}
               </p>
