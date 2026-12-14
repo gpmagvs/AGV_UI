@@ -218,6 +218,11 @@
           <!-- 路徑導航：起點與停靠點 → 規劃結果 → 導航 -->
           <template v-else>
             <div class="panel-scroll route-panel">
+              <MrmpVehicleControlCard
+                :readiness="(navStatus && navStatus.readiness) || []"
+                :navigation-active="navigationActive"
+                @changed="pollNavigationStatus"
+              />
               <p v-if="dirty" class="notice warn">
                 <i class="bi bi-exclamation-triangle"></i>
                 圖資有未儲存的變更；規劃與導航使用已儲存的圖資。
@@ -572,6 +577,7 @@ import MrmpMapAPI from '@/api/MrmpMapAPI.js'
 import MrmpPathAPI from '@/api/MrmpPathAPI.js'
 import MrmpPathOptionsForm from '@/components/MrmpMap/MrmpPathOptionsForm.vue'
 import MrmpMapSettingsForm from '@/components/MrmpMap/MrmpMapSettingsForm.vue'
+import MrmpVehicleControlCard from '@/components/MrmpMap/MrmpVehicleControlCard.vue'
 import bus from '@/event-bus'
 import { AGVStatusStore } from '@/store'
 
@@ -590,6 +596,7 @@ const MAX_FOOTPRINT_OUTLINES = 400
 const MAX_PATH_STOPS = 30
 const ENDPOINT_COLORS = { start: '#16a34a', via: '#2563eb', goal: '#dc2626' }
 const NAV_POLL_INTERVAL_MS = 1000
+const READINESS_POLL_INTERVAL_MS = 2000
 /** SICK loc_status 定位正常值（同後端 IsLocatingError 判斷）。 */
 const SICK_LOCALIZATION_OK = 10
 const NAV_ACTIVE_STATES = ['RUNNING', 'STOPPING']
@@ -649,7 +656,7 @@ const AREA_LABELS = {
 
 export default {
   name: 'MrmpMapEditorView',
-  components: { MrmpPathOptionsForm, MrmpMapSettingsForm },
+  components: { MrmpPathOptionsForm, MrmpMapSettingsForm, MrmpVehicleControlCard },
   data() {
     return {
       tools: TOOLS,
@@ -742,6 +749,7 @@ export default {
       startingNavigation: false,
       stoppingNavigation: false,
       navPollTimer: null,
+      readinessPollTimer: null,
       navStatusRequesting: false,
       slamCalibration: null,
       planTimer: null,
@@ -876,6 +884,8 @@ export default {
       if (this.planning) return '規劃中，請稍候。'
       if (!this.pathResult?.ok) return '請先規劃出完整路徑。'
       if (this.pathStart?.source !== 'VEHICLE') return '起點不是車輛目前位置，只能預覽；按「用車輛位置」後即可導航。'
+      const failedReadiness = (this.navStatus?.readiness || []).find((item) => !item.ok)
+      if (failedReadiness) return failedReadiness.message || failedReadiness.label
       if (this.dimensionsDirty) return '車體尺寸尚未寫入系統參數（設定 › 車體）。'
       if (this.dirty) return '圖資有未儲存的變更，請先儲存並重新規劃。'
       return ''
@@ -958,6 +968,10 @@ export default {
     showVehicle(visible) {
       this.vehicleLayer?.setVisible(visible)
     },
+    sideTab(tab) {
+      if (tab === 'route') this.startReadinessPolling()
+      else this.stopReadinessPolling()
+    },
     pathForkExtended() {
       this.onPlanningParameterChanged()
     },
@@ -992,6 +1006,7 @@ export default {
   beforeUnmount() {
     bus.off('ParameterChanged', this.onSystemParameterChanged)
     this.stopNavPolling()
+    this.stopReadinessPolling()
     clearTimeout(this.planTimer)
     clearTimeout(this.costmapTimer)
     this.teardownMap()
@@ -1874,6 +1889,17 @@ export default {
     stopNavPolling() {
       clearInterval(this.navPollTimer)
       this.navPollTimer = null
+    },
+    /** 停在「路徑導航」分頁時定期更新導航前置條件；導航中已由 navPollTimer 輪詢。 */
+    startReadinessPolling() {
+      if (this.readinessPollTimer) return
+      this.readinessPollTimer = setInterval(() => {
+        if (!this.navigationActive) this.pollNavigationStatus()
+      }, READINESS_POLL_INTERVAL_MS)
+    },
+    stopReadinessPolling() {
+      clearInterval(this.readinessPollTimer)
+      this.readinessPollTimer = null
     },
     async loadPathSettings() {
       const settings = await MrmpPathAPI.GetSettings()
