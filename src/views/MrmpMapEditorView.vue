@@ -24,11 +24,13 @@
           <i class="bi bi-save btn-icon"></i>儲存
         </el-button>
         <el-button @click="openSettings()"><i class="bi bi-gear btn-icon"></i>設定</el-button>
+        <input ref="jsonInput" type="file" accept=".json,application/json" style="display: none" @change="onJsonSelected" />
         <el-dropdown trigger="click" @command="onMoreCommand">
           <el-button><i class="bi bi-three-dots"></i></el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="reload">重新載入本地</el-dropdown-item>
+              <el-dropdown-item command="import">匯入地圖 JSON</el-dropdown-item>
               <el-dropdown-item command="download" :disabled="!mapId">下載 active-map.json</el-dropdown-item>
               <el-dropdown-item divided command="clear" class="danger-item">清除本地圖資</el-dropdown-item>
             </el-dropdown-menu>
@@ -84,7 +86,7 @@
 
           <div class="map-corner">
             <span class="coords" :title="dirty ? 'SLAM 座標依目前（未儲存）的解析度與原點換算' : ''">
-              <span>PNG {{ cursorPixelText }} px</span>
+              <span>PNG {{ cursorPixelText }} px（左上原點）</span>
               <span class="coords-slam">SLAM {{ cursorSlamText }} m</span>
             </span>
             <el-popover placement="top-end" :width="260" trigger="click">
@@ -161,7 +163,7 @@
                 <template v-if="selected.kind === 'station'">
                   <label>朝向 °</label>
                   <el-input-number v-model="editTheta" size="small" :min="0" :max="359.999" controls-position="right" @change="applyEditLive" />
-                  <label>X / Y px</label>
+                  <label>X / Y px（左上原點）</label>
                   <div class="pair">
                     <el-input-number v-model="editX" size="small" :step="0.1" controls-position="right" @change="applyEditLive" />
                     <el-input-number v-model="editY" size="small" :step="0.1" controls-position="right" @change="applyEditLive" />
@@ -187,7 +189,7 @@
                   <i class="dot" :style="{ background: stationColor(s.type) }"></i>
                   <span class="item-main">
                     <strong>{{ s.name || s.id }}</strong>
-                    <small>{{ stationTypeLabel(s.type) }}・({{ fmt(s.node_x) }}, {{ fmt(s.node_y) }})・{{ s.theta ?? 0 }}°</small>
+                    <small>{{ stationTypeLabel(s.type) }}・({{ fmt(s.node_x) }}, {{ fmt(flipY(s.node_y)) }})・{{ s.theta ?? 0 }}°</small>
                   </span>
                 </button>
                 <p v-if="!stations.length" class="empty-hint">尚無站點。選左側「站點」工具後在地圖上點一下即可放置。</p>
@@ -413,7 +415,7 @@
                                 {{ index + 1 }}
                                 <span v-if="point.stopIndex != null" class="stop-badge">停{{ point.stopIndex + 1 }}</span>
                               </td>
-                              <td>{{ fmt(point.x) }}, {{ fmt(point.y) }}</td>
+                              <td>{{ fmt(point.x) }}, {{ fmt(flipY(point.y)) }}</td>
                               <td>{{ fmt(point.headingDeg) }}°</td>
                               <td :class="{ 'reverse-cell': point.reverse }">
                                 {{ index === pathResult.waypoints.length - 1 ? '抵達' : point.reverse ? '倒車' : '前進' }}
@@ -572,6 +574,7 @@ import LineString from 'ol/geom/LineString'
 import { Circle as CircleStyle, Fill, Stroke, Style, Text, RegularShape } from 'ol/style'
 import { click as clickCondition } from 'ol/events/condition'
 import { unByKey } from 'ol/Observable'
+import { h } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import MrmpMapAPI from '@/api/MrmpMapAPI.js'
 import MrmpPathAPI from '@/api/MrmpPathAPI.js'
@@ -786,7 +789,7 @@ export default {
     },
     cursorPixelText() {
       const p = this.cursorPixel
-      return p ? `(${p.x.toFixed(1)}, ${p.y.toFixed(1)})` : '—'
+      return p ? `(${p.x.toFixed(1)}, ${this.flipY(p.y).toFixed(1)})` : '—'
     },
     /** 游標 PNG 像素換算成 SLAM 座標（vehiclePosePng 的反向換算），使用頁面上目前的解析度與原點。 */
     cursorSlamText() {
@@ -841,7 +844,7 @@ export default {
     startDetail() {
       if (this.pickingStart) return '點在站點上會對齊站點；或按「用車輛位置」。'
       if (!this.pathStart) return this.vehiclePoseText
-      const position = `(${this.fmt(this.pathStart.x)}, ${this.fmt(this.pathStart.y)}) px`
+      const position = `(${this.fmt(this.pathStart.x)}, ${this.fmt(this.flipY(this.pathStart.y))}) px`
       if (this.pathStart.source !== 'VEHICLE') return `${position}・只能預覽，不能導航`
       const locating = this.vehiclePosePng?.locatingError ? '・定位異常' : ''
       return `${position}・${this.fmt(this.pathStart.theta)}°${locating}`
@@ -874,7 +877,7 @@ export default {
       if (!this.slamCalibration) return '未取得（圖資需設定解析度與原點並儲存）'
       const pose = this.vehiclePosePng
       if (!pose) return '未取得（車輛未連線或無位姿資料）'
-      const text = `(${this.fmt(pose.x)}, ${this.fmt(pose.y)}) px，朝向 ${this.fmt(pose.thetaDeg)}°`
+      const text = `(${this.fmt(pose.x)}, ${this.fmt(this.flipY(pose.y))}) px，朝向 ${this.fmt(pose.thetaDeg)}°`
       return pose.locatingError ? `${text}（定位異常）` : text
     },
     navigationActive() {
@@ -1037,8 +1040,18 @@ export default {
     },
     onMoreCommand(cmd) {
       if (cmd === 'reload') this.reloadFromServer()
+      else if (cmd === 'import') this.$refs.jsonInput?.click()
       else if (cmd === 'download') this.downloadActiveMapJson()
       else if (cmd === 'clear') this.clearLocal()
+    },
+    /**
+     * 畫面顯示、輸入與匯入 JSON 的像素座標為左上原點（同 MRMP 規格）；編輯器內部、後端與 OL 仍是左下原點。
+     * y 用底圖高度翻轉，兩個方向公式相同；沒有底圖時原樣回傳。
+     */
+    flipY(y) {
+      const height = Number(this.imageHeight)
+      if (!(height > 0)) return Number(y)
+      return Math.round((height - Number(y)) * 1e6) / 1e6
     },
     /** 本地 pixel（左下原點、Y 向上）與 OL 座標一致 */
     toOl(x, y) {
@@ -1215,7 +1228,7 @@ export default {
           s.node_y = p.y
           if (this.selected?.id === id) {
             this.editX = s.node_x
-            this.editY = s.node_y
+            this.editY = this.flipY(s.node_y)
           }
           this.markDirty()
         })
@@ -1314,7 +1327,7 @@ export default {
     },
     stopTitle(stop) {
       if (stop.source === 'STATION') return `站點 ${stop.stationName || stop.stationId}`
-      return `座標 (${this.fmt(stop.x)}, ${this.fmt(stop.y)})`
+      return `座標 (${this.fmt(stop.x)}, ${this.fmt(this.flipY(stop.y))})`
     },
     setMode(id) {
       this.mode = id
@@ -1522,7 +1535,7 @@ export default {
         this.editType = s.type
         this.editTheta = s.theta ?? 0
         this.editX = s.node_x
-        this.editY = s.node_y
+        this.editY = this.flipY(s.node_y)
       } else {
         const a = this.areas.find((x) => x.id === id)
         if (!a) {
@@ -1561,7 +1574,7 @@ export default {
         s.type = this.editType
         s.theta = ((Number(this.editTheta) % 360) + 360) % 360
         s.node_x = Number(this.editX)
-        s.node_y = Number(this.editY)
+        s.node_y = this.flipY(this.editY)
         this.selected.id = id
         this.markDirty()
         this.refreshStationFeatures()
@@ -1602,6 +1615,140 @@ export default {
       this.selected = null
       this.markDirty()
       this.syncSelectHighlight()
+    },
+    /**
+     * 匯入地圖 JSON（與「下載 active-map.json」相同格式，站點／區域像素座標為左上原點）。
+     * JSON 有提供的欄位才會取代目前內容；只改編輯器，按「儲存」才會寫入車上。
+     */
+    async onJsonSelected(evt) {
+      const file = evt.target.files?.[0]
+      evt.target.value = ''
+      if (!file) return
+      let doc
+      try {
+        const parsed = JSON.parse((await file.text()).replace(/^\uFEFF/, ''))
+        // 也接受 { map: {...} } 包一層的格式（例如 API 回應）
+        doc = parsed && parsed.map && !parsed.station_info && !parsed.area_info ? parsed.map : parsed
+      } catch (e) {
+        this.notify(`JSON 解析失敗：${e.message}`, 'error')
+        return
+      }
+      const error = this.validateImportedMap(doc)
+      if (error) {
+        this.notify(`無法匯入：${error}`, 'error')
+        return
+      }
+      const hasCoordinates = (doc.station_info?.length || 0) + (doc.area_info?.length || 0) > 0
+      if (hasCoordinates && !doc.image && !this.hasImage) {
+        this.notify('無法匯入：目前沒有底圖，無法換算左上原點的像素座標；請先載入 PNG，或匯入含 image 的 JSON。', 'error')
+        return
+      }
+
+      const normalizeTheta = (t) => ((Number(t) % 360) + 360) % 360
+      const stations = Array.isArray(doc.station_info)
+        ? doc.station_info.map((s) => {
+            const station = this.normalizeStation(s)
+            station.theta = normalizeTheta(station.theta)
+            return station
+          })
+        : null
+      const areas = Array.isArray(doc.area_info) ? doc.area_info.map(this.normalizeArea) : null
+      const hasOrigin = Array.isArray(doc.origin) && doc.origin.length >= 2
+      const lines = []
+      if (doc.map_id) lines.push(`地圖編號：${doc.map_id}（目前 ${this.mapId || '未設定'}）`)
+      if (stations) lines.push(`站點：${stations.length} 個，取代目前 ${this.stations.length} 個`)
+      if (areas) lines.push(`區域：${areas.length} 個，取代目前 ${this.areas.length} 個`)
+      if (Number(doc.resolution) > 0) lines.push(`解析度：${doc.resolution} m/px`)
+      if (hasOrigin) lines.push(`原點：[${doc.origin.join(', ')}]`)
+      lines.push(doc.image ? '底圖：改用 JSON 內的 PNG' : '底圖：沿用目前的 PNG')
+      if (hasCoordinates) lines.push('座標：站點／區域以 PNG 左上原點讀入。')
+      lines.push('匯入後按「儲存」才會寫入車上。')
+      try {
+        await ElMessageBox.confirm(h('div', lines.map((line) => h('div', line))), `匯入 ${file.name}`, {
+          type: 'warning',
+          confirmButtonText: '匯入',
+          cancelButtonText: '取消'
+        })
+      } catch {
+        return
+      }
+
+      if (doc.map_id) this.mapId = String(doc.map_id)
+      if (doc.map_name) this.mapName = String(doc.map_name)
+      if (Number(doc.resolution) > 0) this.resolution = Number(doc.resolution)
+      if (hasOrigin) {
+        this.originX = Number(doc.origin[0])
+        this.originY = Number(doc.origin[1])
+        this.originTheta = doc.origin.length >= 3 ? Number(doc.origin[2]) : 0
+      }
+      if (stations) this.stations = stations
+      if (areas) this.areas = areas
+      if (doc.image) {
+        try {
+          const imageFile = this.base64PngToFile(doc.image, `${doc.map_id || 'map'}.png`)
+          this.clearImageObject()
+          this.imageObjectUrl = URL.createObjectURL(imageFile)
+          this.pendingLocalFile = imageFile
+          await this.setBackgroundImage(this.imageObjectUrl)
+        } catch (e) {
+          this.notify(`JSON 內的底圖無法載入，沿用目前的 PNG：${e.message || e}`, 'warning')
+        }
+      }
+      // JSON 為左上原點，依匯入後的底圖高度換回編輯器內部的左下原點
+      if (stations) this.stations.forEach((s) => (s.node_y = this.flipY(s.node_y)))
+      if (areas) this.areas.forEach((a) => (a.nodes = a.nodes.map((n) => [n[0], this.flipY(n[1])])))
+      this.selected = null
+      this.refreshStationFeatures()
+      this.refreshAreaFeatures()
+      this.pathResult = null
+      this.renderPathOverlay()
+      this.markDirty()
+      this.notify(`已匯入 ${file.name}，確認無誤後請按「儲存」。`, 'ok')
+    },
+    /** 檢查匯入的地圖 JSON；有問題回傳錯誤訊息，沒問題回傳 null。 */
+    validateImportedMap(doc) {
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return '內容不是地圖 JSON 物件。'
+      if (doc.station_info == null && doc.area_info == null) return '沒有 station_info 或 area_info。'
+      if (doc.station_info != null && !Array.isArray(doc.station_info)) return 'station_info 必須是陣列。'
+      if (doc.area_info != null && !Array.isArray(doc.area_info)) return 'area_info 必須是陣列。'
+      const isNumber = (v) => v !== null && v !== '' && Number.isFinite(Number(v))
+      const stationIds = new Set()
+      for (const s of doc.station_info || []) {
+        const id = String(s?.id ?? '').trim()
+        if (!id) return '有站點缺少 id。'
+        if (stationIds.has(id)) return `站點 id 重複：${id}`
+        stationIds.add(id)
+        if (!this.stationTypes.includes(s.type)) return `站點 ${id} 的類型不支援：${s.type}`
+        if (!isNumber(s.node_x) || !isNumber(s.node_y)) return `站點 ${id} 的座標不是數字。`
+        if (s.theta != null && !isNumber(s.theta)) return `站點 ${id} 的朝向不是數字。`
+      }
+      const areaIds = new Set()
+      for (const a of doc.area_info || []) {
+        const id = String(a?.id ?? '').trim()
+        if (!id) return '有區域缺少 id。'
+        if (areaIds.has(id)) return `區域 id 重複：${id}`
+        areaIds.add(id)
+        if (!this.areaTypes.includes(a.type)) return `區域 ${id} 的類型不支援：${a.type}`
+        if (!Array.isArray(a.nodes) || a.nodes.length < 3) return `區域 ${id} 至少需要 3 個點。`
+        if (!a.nodes.every((n) => Array.isArray(n) && n.length >= 2 && isNumber(n[0]) && isNumber(n[1]))) {
+          return `區域 ${id} 的點必須是 [x, y] 數字。`
+        }
+      }
+      if (doc.resolution != null && !(Number(doc.resolution) > 0)) return 'resolution 必須大於 0。'
+      if (doc.origin != null) {
+        if (!Array.isArray(doc.origin) || doc.origin.length < 2 || doc.origin.length > 3 || !doc.origin.every(isNumber)) {
+          return 'origin 必須是 [x, y] 或 [x, y, theta] 數字。'
+        }
+      }
+      return null
+    },
+    /** Base64（可含 data:image/png;base64, 前綴）→ PNG File。 */
+    base64PngToFile(value, name) {
+      const base64 = String(value).replace(/^data:[^,]*,/, '').replace(/\s/g, '')
+      const binary = atob(base64)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      return new File([bytes], name, { type: 'image/png' })
     },
     downloadActiveMapJson() {
       if (!this.mapId) {
