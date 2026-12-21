@@ -77,6 +77,14 @@
   "sys_disk_unknown_short": "—",
   "sys_laser_label": "Laser",
   "sys_laser_hint": "目前雷射防護模式",
+  "laser_switch": {
+    "title": "雷射模式",
+    "current": "目前",
+    "open_hint": "點擊切換雷射模式",
+    "confirm_title": "切換雷射模式",
+    "confirm_text": "確定切換為 {label}？",
+    "cancel": "取消"
+  },
   "sys_speed_label": "Speed",
   "sys_speed_hint": "目前速度指令",
   "agv_control": "移動控制",

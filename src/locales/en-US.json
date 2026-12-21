@@ -77,6 +77,14 @@
   "sys_disk_unknown_short": "—",
   "sys_laser_label": "Laser",
   "sys_laser_hint": "Current laser protection mode",
+  "laser_switch": {
+    "title": "Laser Mode",
+    "current": "Current",
+    "open_hint": "Click to switch laser mode",
+    "confirm_title": "Switch laser mode",
+    "confirm_text": "Switch to {label}?",
+    "cancel": "Cancel"
+  },
   "sys_speed_label": "Speed",
   "sys_speed_hint": "Current speed command",
   "agv_control": "AGV Control",
