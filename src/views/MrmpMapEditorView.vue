@@ -168,6 +168,45 @@
                     <el-input-number v-model="editX" size="small" :step="0.1" controls-position="right" @change="applyEditLive" />
                     <el-input-number v-model="editY" size="small" :step="0.1" controls-position="right" @change="applyEditLive" />
                   </div>
+                  <template v-if="stationRequiresPeers(editType)">
+                    <template v-if="stationAllowsGatewayFalse(editType)">
+                    <label>可自由導航</label>
+                    <div class="switch-row" title="gateway：此點位可否透過自由導航移動到達">
+                      <el-switch v-model="editGateway" size="small" :disabled="editType === 'WORK_STATION'" @change="applyEditLive" />
+                      <small>{{
+                        editType === 'WORK_STATION'
+                          ? '工作站固定 gateway=false：只能從前置點直線前往（不避障）'
+                          : editGateway
+                            ? 'gateway=true：可自由規劃前往（會避障）'
+                            : 'gateway=false：只能從前置點直線前往（不避障）'
+                      }}</small>
+                    </div>
+                    </template>
+                    <label>{{ editType === 'WORK_STATION' ? '前置點（選填，一個）' : editType === 'PASSNODE' ? '前置點（選填）' : '前置點' }}</label>
+                    <el-select
+                      v-if="editType === 'WORK_STATION'"
+                      v-model="editWorkStationPeer"
+                      size="small"
+                      filterable
+                      clearable
+                      placeholder="interaction_point"
+                    >
+                      <el-option v-for="p in peerOptions" :key="p.id" :label="p.label" :value="p.id" />
+                    </el-select>
+                    <el-select
+                      v-else
+                      v-model="editPeers"
+                      size="small"
+                      multiple
+                      filterable
+                      collapse-tags
+                      collapse-tags-tooltip
+                      placeholder="interaction_point_peers"
+                      @change="applyEditLive"
+                    >
+                      <el-option v-for="p in peerOptions" :key="p.id" :label="p.label" :value="p.id" />
+                    </el-select>
+                  </template>
                 </template>
               </div>
             </div>
@@ -189,7 +228,9 @@
                   <i class="dot" :style="{ background: stationColor(s.type) }"></i>
                   <span class="item-main">
                     <strong>{{ s.name || s.id }}</strong>
-                    <small>{{ stationTypeLabel(s.type) }}・({{ fmt(s.node_x) }}, {{ fmt(flipY(s.node_y)) }})・{{ s.theta ?? 0 }}°</small>
+                    <small>
+                      {{ stationTypeLabel(s.type) }}・({{ fmt(s.node_x) }}, {{ fmt(flipY(s.node_y)) }})・{{ s.theta ?? 0 }}°<template v-if="s.gateway === false">・不可自由導航</template><template v-if="stationRequiresPeers(s.type) && (s.type !== 'PASSNODE' || (s.interaction_point_peers || []).length)">・前置點 {{ (s.interaction_point_peers || []).length }} 個</template>
+                    </small>
                   </span>
                 </button>
                 <p v-if="!stations.length" class="empty-hint">尚無站點。選左側「站點」工具後在地圖上點一下即可放置。</p>
@@ -701,12 +742,15 @@ export default {
       editTheta: 0,
       editX: 0,
       editY: 0,
+      editGateway: true,
+      editPeers: [],
       applyingEdit: false,
       olMap: null,
       imageLayer: null,
       extentBorderSource: null,
       stationSource: null,
       areaSource: null,
+      peerLinkSource: null,
       drawInteraction: null,
       selectInteraction: null,
       translateInteraction: null,
@@ -714,6 +758,8 @@ export default {
       pointerKey: null,
       stationLayer: null,
       areaLayer: null,
+      peerLinkLayer: null,
+      peerArrowLayer: null,
       pathSource: null,
       pathLayer: null,
       vehicleSource: null,
@@ -817,6 +863,26 @@ export default {
     },
     filteredAreas() {
       return this.filterByKeyword(this.areas)
+    },
+    /** 工作站的前置點只有一個（interaction_point 為字串）：以單選欄位編輯 editPeers 的第一個。 */
+    editWorkStationPeer: {
+      get() {
+        return (this.editPeers || [])[0] || ''
+      },
+      set(value) {
+        this.editPeers = value ? [value] : []
+        this.applyEditLive()
+      }
+    },
+    /** 互動點、工作站「前置點」可選的站點：目前選取站點以外的全部站點。 */
+    peerOptions() {
+      const selfId = this.selected?.kind === 'station' ? this.selected.id : null
+      return this.stations
+        .filter((s) => s.id !== selfId)
+        .map((s) => ({
+          id: s.id,
+          label: `${s.id}${s.name && s.name !== s.id ? `（${s.name}）` : ''}・${this.stationTypeLabel(s.type)}`
+        }))
     },
     isForkVehicle() {
       return this.systemDimensions.forkExtendedLengthCm != null
@@ -961,6 +1027,8 @@ export default {
     },
     showStations(visible) {
       this.stationLayer?.setVisible(visible)
+      this.peerLinkLayer?.setVisible(visible)
+      this.peerArrowLayer?.setVisible(visible)
     },
     showAreas(visible) {
       this.areaLayer?.setVisible(visible)
@@ -1070,14 +1138,103 @@ export default {
       }
       return id
     },
+    /**
+     * 讀入站點：角度欄位為 yaw（度）；前置點欄位工作站為 interaction_point（字串），互動點為 interaction_point_peers（陣列）。
+     * 舊格式的 theta 也接受；兩個前置點欄位不分類型都讀得進來。編輯器內部沿用 theta、interaction_point_peers（陣列）。
+     */
     normalizeStation(s) {
+      const yaw = s.yaw ?? s.theta
       return {
         id: s.id,
         name: s.name || s.id,
-        type: s.type,
+        type: s.type || 'PASSNODE',
         node_x: Number(s.node_x),
         node_y: Number(s.node_y),
-        theta: s.theta == null ? 0 : Number(s.theta)
+        theta: yaw == null ? 0 : Number(yaw),
+        gateway: (s.type || 'PASSNODE') === 'WORK_STATION' ? false : s.gateway !== false,
+        interaction_point_peers: this.parsePeers(s.interaction_point_peers ?? s.interaction_point)
+      }
+    },
+    /** 前置點可能是字串（工作站 interaction_point）或陣列（互動點 interaction_point_peers），統一轉成陣列。 */
+    parsePeers(value) {
+      if (Array.isArray(value)) return value.map((p) => String(p ?? '').trim())
+      if (value == null) return []
+      const single = String(value).trim()
+      return single ? [single] : []
+    },
+    /** 可帶前置點的類型：互動點（interaction_point_peers，必填）、工作站（interaction_point，選填）、通過點（interaction_point_peers，選填）。 */
+    stationRequiresPeers(type) {
+      return type === 'INTERACTION_POINT' || type === 'WORK_STATION' || type === 'PASSNODE'
+    },
+    /** gateway 可以是 false 的類型：互動點（可選）、工作站（固定 false）。通過點可帶前置點但固定 true。 */
+    stationAllowsGatewayFalse(type) {
+      return type === 'INTERACTION_POINT' || type === 'WORK_STATION'
+    },
+    /**
+     * 儲存用的站點內容，欄位順序：id、name、type、node_x、node_y、yaw、gateway、前置點。
+     * gateway 一律輸出（工作站固定 false）；前置點：工作站有設才輸出 interaction_point（字串），
+     * 互動點一律輸出 interaction_point_peers（陣列），通過點有設才輸出 interaction_point_peers（陣列）。
+     */
+    serializeStation(s) {
+      const type = s.type || 'PASSNODE'
+      const out = {
+        id: s.id,
+        name: s.name,
+        type,
+        node_x: s.node_x,
+        node_y: s.node_y,
+        yaw: s.theta ?? 0,
+        gateway: type === 'WORK_STATION' ? false : s.gateway !== false
+      }
+      const peers = s.interaction_point_peers || []
+      if (type === 'WORK_STATION') {
+        if (peers.length === 1) out.interaction_point = peers[0]
+        else if (peers.length > 1) out.interaction_point = [...peers]
+      }
+      else if (type === 'INTERACTION_POINT') out.interaction_point_peers = [...peers]
+      else if (type === 'PASSNODE' && peers.length) out.interaction_point_peers = [...peers]
+      return out
+    },
+    /**
+     * 站點 gateway／前置點規則；有問題回傳錯誤訊息。
+     * - gateway=false（只能從前置點直線前往）只允許互動點、工作站；工作站固定 false。
+     * - 前置點：互動點（interaction_point_peers）必須至少一個；工作站（interaction_point）選填，最多一個；
+     *   通過點（interaction_point_peers）選填。內容是其他已存在的站點 ID。
+     */
+    validateStationRules(stations) {
+      const ids = new Set(stations.map((s) => String(s.id)))
+      for (const s of stations) {
+        const needsPeers = this.stationRequiresPeers(s.type)
+        if (s.gateway === false && !this.stationAllowsGatewayFalse(s.type)) {
+          return `站點 ${s.id} 的 gateway 為 false（只能從前置點直線前往），類型必須是互動點或工作站。`
+        }
+        if (!needsPeers) continue
+        const label = s.type === 'WORK_STATION' ? '工作站' : s.type === 'PASSNODE' ? '通過點' : '互動點'
+        const peers = s.interaction_point_peers || []
+        if (!peers.length) {
+          if (s.type === 'INTERACTION_POINT') return `互動點 ${s.id} 需要設定前置點（interaction_point_peers）。`
+          continue
+        }
+        if (s.type === 'WORK_STATION' && peers.length > 1) return `工作站 ${s.id} 只能設定一個前置點（interaction_point）。`
+        const seen = new Set()
+        for (const p of peers) {
+          const peer = String(p ?? '').trim()
+          if (!peer) return `${label} ${s.id} 的前置點有空白 ID。`
+          if (peer === String(s.id)) return `${label} ${s.id} 的前置點不可包含自己。`
+          if (!ids.has(peer)) return `${label} ${s.id} 的前置點 ${peer} 不存在。`
+          if (seen.has(peer)) return `${label} ${s.id} 的前置點重複：${peer}`
+          seen.add(peer)
+        }
+      }
+      return null
+    },
+    /** 站點改編號或刪除時，同步更新其他站點前置點的引用。 */
+    updatePeerReferences(oldId, newId = null) {
+      for (const s of this.stations) {
+        if (!s.interaction_point_peers?.includes(oldId)) continue
+        s.interaction_point_peers = newId
+          ? s.interaction_point_peers.map((p) => (p === oldId ? newId : p))
+          : s.interaction_point_peers.filter((p) => p !== oldId)
       }
     },
     normalizeArea(a) {
@@ -1138,6 +1295,7 @@ export default {
     initMap() {
       this.stationSource = new VectorSource()
       this.areaSource = new VectorSource()
+      this.peerLinkSource = new VectorSource()
       this.extentBorderSource = new VectorSource()
 
       const extentBorderLayer = new VectorLayer({
@@ -1162,8 +1320,23 @@ export default {
         style: (f) => this.areaStyle(f),
         zIndex: 2
       })
+      // 前置點連線：虛線在站點之下，箭頭在站點之上（避免被站名蓋住）；跟著「站點」圖層一起顯示／隱藏。
+      const peerLinkLayer = new VectorLayer({
+        source: this.peerLinkSource,
+        style: (f, resolution) => this.peerLinkStyle(f, resolution, 'line'),
+        zIndex: 2.5,
+        visible: this.showStations
+      })
+      const peerArrowLayer = new VectorLayer({
+        source: this.peerLinkSource,
+        style: (f, resolution) => this.peerLinkStyle(f, resolution, 'arrow'),
+        zIndex: 3.5,
+        visible: this.showStations
+      })
       this.stationLayer = stationLayer
       this.areaLayer = areaLayer
+      this.peerLinkLayer = peerLinkLayer
+      this.peerArrowLayer = peerArrowLayer
 
       this.pathSource = new VectorSource()
       this.pathLayer = new VectorLayer({
@@ -1183,7 +1356,7 @@ export default {
 
       this.olMap = new Map({
         target: this.$refs.mapHost,
-        layers: [extentBorderLayer, areaLayer, stationLayer, this.pathLayer, this.vehicleLayer],
+        layers: [extentBorderLayer, areaLayer, peerLinkLayer, stationLayer, peerArrowLayer, this.pathLayer, this.vehicleLayer],
         controls: defaultControls({ zoom: true, rotate: false, attribution: false }),
         interactions: defaultInteractions({ doubleClickZoom: false }),
         view: new View({
@@ -1217,6 +1390,8 @@ export default {
         features: this.selectInteraction.getFeatures(),
         layers: [stationLayer]
       })
+      // 拖曳站點時前置點連線跟著移動。
+      this.translateInteraction.on('translating', () => this.refreshPeerLinks())
       this.translateInteraction.on('translateend', (evt) => {
         evt.features.forEach((feature) => {
           if (feature.get('kind') !== 'station') return
@@ -1232,6 +1407,7 @@ export default {
           }
           this.markDirty()
         })
+        this.refreshPeerLinks()
       })
 
       this.olMap.addInteraction(this.selectInteraction)
@@ -1261,7 +1437,9 @@ export default {
           type: this.defaultStationType,
           node_x: p.x,
           node_y: p.y,
-          theta: ((Number(this.defaultTheta) % 360) + 360) % 360
+          theta: ((Number(this.defaultTheta) % 360) + 360) % 360,
+          gateway: this.defaultStationType !== 'WORK_STATION',
+          interaction_point_peers: []
         })
         this.markDirty()
         this.refreshStationFeatures()
@@ -1486,7 +1664,92 @@ export default {
         feature.setId(`station:${s.id}`)
         this.stationSource.addFeature(feature)
       }
+      this.refreshPeerLinks()
       this.syncSelectHighlight()
+    },
+    /**
+     * 前置點連線：從前置點畫到站點（車子由前置點前往該站點）。
+     * 兩站互為前置點時只畫一條、兩端都有箭頭（雙向）；只有一方設定時為單向。
+     * 只畫會輸出前置點的類型（互動點、工作站、通過點）；站點位置取地圖上的圓點，拖曳中也會跟著動。
+     */
+    refreshPeerLinks() {
+      if (!this.peerLinkSource) return
+      this.peerLinkSource.clear()
+      const position = Object.create(null)
+      for (const s of this.stations) {
+        const id = String(s.id)
+        const feature = this.stationSource?.getFeatureById(`station:${id}`)
+        position[id] = feature ? feature.getGeometry().getCoordinates() : this.toOl(s.node_x, s.node_y)
+      }
+      const SEP = '\u0000'
+      const directed = new Set()
+      for (const s of this.stations) {
+        if (!this.stationRequiresPeers(s.type)) continue
+        const id = String(s.id)
+        for (const p of s.interaction_point_peers || []) {
+          const peer = String(p ?? '').trim()
+          if (!peer || peer === id || !position[peer]) continue
+          directed.add(`${peer}${SEP}${id}`)
+        }
+      }
+      const drawn = new Set()
+      for (const key of directed) {
+        const [from, to] = key.split(SEP)
+        const reverse = `${to}${SEP}${from}`
+        if (drawn.has(reverse)) continue
+        drawn.add(key)
+        this.peerLinkSource.addFeature(
+          new Feature({
+            geometry: new LineString([position[from], position[to]]),
+            kind: 'peer-link',
+            from,
+            to,
+            bidirectional: directed.has(reverse)
+          })
+        )
+      }
+    },
+    /**
+     * 前置點連線樣式：灰色虛線，箭頭指向站點（雙向時兩端都有）；兩端讓出站點圓點，箭頭尖端貼在圓點邊緣。
+     * part：'line' 只畫虛線（站點下層），'arrow' 只畫箭頭（站點上層）。
+     */
+    peerLinkStyle(feature, resolution, part) {
+      const [a, b] = feature.getGeometry().getCoordinates()
+      const dx = b[0] - a[0]
+      const dy = b[1] - a[1]
+      const length = Math.hypot(dx, dy)
+      if (!length) return null
+      const STATION_GAP_PX = 11 // 站點圓點半徑（選取時 9）＋白邊 2
+      const ARROW_RADIUS_PX = 6
+      const color = '#6b7280'
+      const ux = dx / length
+      const uy = dy / length
+      const gap = Math.min(STATION_GAP_PX * resolution, length * 0.3)
+      const arrowOffset = Math.min((STATION_GAP_PX + ARROW_RADIUS_PX) * resolution, length * 0.45)
+      const bidirectional = feature.get('bidirectional')
+      const start = bidirectional ? [a[0] + ux * arrowOffset, a[1] + uy * arrowOffset] : [a[0] + ux * gap, a[1] + uy * gap]
+      const end = [b[0] - ux * arrowOffset, b[1] - uy * arrowOffset]
+      // OL 的 rotation 以「上方」為 0、順時針為正。
+      const arrow = (point, rotation) =>
+        new Style({
+          geometry: new Point(point),
+          image: new RegularShape({
+            points: 3,
+            radius: ARROW_RADIUS_PX,
+            rotation,
+            rotateWithView: true,
+            fill: new Fill({ color })
+          })
+        })
+      if (part === 'line') {
+        return new Style({
+          geometry: new LineString([start, end]),
+          stroke: new Stroke({ color, width: 1.5, lineDash: [6, 4] })
+        })
+      }
+      const arrows = [arrow(end, Math.atan2(dx, dy))]
+      if (bidirectional) arrows.push(arrow(start, Math.atan2(-dx, -dy)))
+      return arrows
     },
     refreshAreaFeatures() {
       this.areaSource.clear()
@@ -1536,6 +1799,8 @@ export default {
         this.editTheta = s.theta ?? 0
         this.editX = s.node_x
         this.editY = this.flipY(s.node_y)
+        this.editGateway = s.gateway !== false
+        this.editPeers = [...(s.interaction_point_peers || [])]
       } else {
         const a = this.areas.find((x) => x.id === id)
         if (!a) {
@@ -1569,12 +1834,21 @@ export default {
           this.notify('站點編號重複', 'error')
           return
         }
+        const oldId = s.id
         s.id = id
         s.name = String(this.editName || '').trim() || id
         s.type = this.editType
         s.theta = ((Number(this.editTheta) % 360) + 360) % 360
         s.node_x = Number(this.editX)
         s.node_y = this.flipY(this.editY)
+        // 工作站固定不可自由導航；互動點可自行設定；其他類型固定可自由導航。
+        if (this.editType === 'WORK_STATION') this.editGateway = false
+        else if (this.editType !== 'INTERACTION_POINT') this.editGateway = true
+        s.gateway = this.editGateway !== false
+        // 工作站只能有一個前置點；從互動點改成工作站時只保留第一個。
+        if (this.editType === 'WORK_STATION' && (this.editPeers || []).length > 1) this.editPeers = [this.editPeers[0]]
+        s.interaction_point_peers = [...(this.editPeers || [])]
+        if (oldId !== id) this.updatePeerReferences(oldId, id)
         this.selected.id = id
         this.markDirty()
         this.refreshStationFeatures()
@@ -1606,7 +1880,9 @@ export default {
         return
       }
       if (this.selected.kind === 'station') {
-        this.stations = this.stations.filter((x) => x.id !== this.selected.id)
+        const deletedId = this.selected.id
+        this.stations = this.stations.filter((x) => x.id !== deletedId)
+        this.updatePeerReferences(deletedId)
         this.refreshStationFeatures()
       } else {
         this.areas = this.areas.filter((x) => x.id !== this.selected.id)
@@ -1645,10 +1921,12 @@ export default {
       }
 
       const normalizeTheta = (t) => ((Number(t) % 360) + 360) % 360
+      // 匯入檔與「下載 active-map.json」同格式：yaw 為弧度，換成度給編輯器；舊格式 theta 仍視為度。
+      const yawRadiansToDegrees = (rad) => Math.round(((Number(rad) * 180) / Math.PI) * 1e9) / 1e9
       const stations = Array.isArray(doc.station_info)
         ? doc.station_info.map((s) => {
             const station = this.normalizeStation(s)
-            station.theta = normalizeTheta(station.theta)
+            station.theta = normalizeTheta(s.yaw != null ? yawRadiansToDegrees(s.yaw) : station.theta)
             return station
           })
         : null
@@ -1661,7 +1939,7 @@ export default {
       if (Number(doc.resolution) > 0) lines.push(`解析度：${doc.resolution} m/px`)
       if (hasOrigin) lines.push(`原點：[${doc.origin.join(', ')}]`)
       lines.push(doc.image ? '底圖：改用 JSON 內的 PNG' : '底圖：沿用目前的 PNG')
-      if (hasCoordinates) lines.push('座標：站點／區域以 PNG 左上原點讀入。')
+      if (hasCoordinates) lines.push('座標：站點／區域以 PNG 左上原點讀入；站點 yaw 以弧度讀入。')
       lines.push('匯入後按「儲存」才會寫入車上。')
       try {
         await ElMessageBox.confirm(h('div', lines.map((line) => h('div', line))), `匯入 ${file.name}`, {
@@ -1718,10 +1996,21 @@ export default {
         if (!id) return '有站點缺少 id。'
         if (stationIds.has(id)) return `站點 id 重複：${id}`
         stationIds.add(id)
-        if (!this.stationTypes.includes(s.type)) return `站點 ${id} 的類型不支援：${s.type}`
+        if (s.type != null && s.type !== '' && !this.stationTypes.includes(s.type)) return `站點 ${id} 的類型不支援：${s.type}`
         if (!isNumber(s.node_x) || !isNumber(s.node_y)) return `站點 ${id} 的座標不是數字。`
-        if (s.theta != null && !isNumber(s.theta)) return `站點 ${id} 的朝向不是數字。`
+        if (s.yaw != null && !isNumber(s.yaw)) return `站點 ${id} 的 yaw 不是數字。`
+        if (s.yaw != null && Math.abs(Number(s.yaw)) > 2 * Math.PI + 1e-9) {
+          return `站點 ${id} 的 yaw = ${s.yaw} 超出弧度範圍（-2π～2π）；匯入檔的 yaw 必須是弧度，可能是以度為單位的舊檔。`
+        }
+        if (s.yaw == null && s.theta != null && !isNumber(s.theta)) return `站點 ${id} 的 theta 不是數字。`
+        if (s.gateway != null && typeof s.gateway !== 'boolean') return `站點 ${id} 的 gateway 必須是 true 或 false。`
+        const isId = (p) => typeof p === 'string' || typeof p === 'number'
+        const isIds = (v) => v == null || isId(v) || (Array.isArray(v) && v.every(isId))
+        if (!isIds(s.interaction_point)) return `站點 ${id} 的 interaction_point 必須是站點 ID 字串。`
+        if (!isIds(s.interaction_point_peers)) return `站點 ${id} 的 interaction_point_peers 必須是站點 ID 陣列。`
       }
+      const peerError = this.validateStationRules((doc.station_info || []).map(this.normalizeStation))
+      if (peerError) return peerError
       const areaIds = new Set()
       for (const a of doc.area_info || []) {
         const id = String(a?.id ?? '').trim()
@@ -1845,6 +2134,11 @@ export default {
         this.notify('請先填寫地圖編號。', 'error')
         return
       }
+      const peerError = this.validateStationRules(this.stations.map(this.normalizeStation))
+      if (peerError) {
+        this.notify(`無法儲存：${peerError}`, 'error')
+        return
+      }
       this.saving = true
       try {
         let imageBase64 = null
@@ -1858,7 +2152,7 @@ export default {
           resolution: Number(this.resolution),
           origin: [Number(this.originX), Number(this.originY), Number(this.originTheta)],
           area_info: this.areas,
-          station_info: this.stations
+          station_info: this.stations.map(this.serializeStation)
         }
         const result = await MrmpMapAPI.Save(payloadMap, imageBase64)
         if (!result?.ok) {
@@ -3246,6 +3540,14 @@ export default {
   }
 }
 
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  small {
+    color: var(--muted);
+  }
+}
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
