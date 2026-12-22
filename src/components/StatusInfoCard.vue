@@ -39,7 +39,7 @@
       <!-- 感測＋定位合併為一列，大螢幕較飽滿 -->
       <section class="block metrics-block">
         <div class="kv-grid" :class="metricsGridClass">
-          <div class="kv-item" :class="tagTone">
+          <div v-if="showTagReading" class="kv-item" :class="tagTone">
             <span class="kv-label">{{ $t('tag_read_status') }}</span>
             <span class="kv-value">{{ tagReadText }}</span>
             <span class="kv-hint">{{ tagHint }}</span>
@@ -124,6 +124,12 @@ export default {
     IsInspectionAGV() {
       return this.vms_data.Agv_Type == 2
     },
+    IsUniversalAGV() {
+      return this.vms_data.Agv_Type == 2330
+    },
+    showTagReading() {
+      return !this.IsUniversalAGV
+    },
     isForkAgv() {
       return this.vms_data.Agv_Type == 0
     },
@@ -153,19 +159,20 @@ export default {
       return this.vms_data.NavInfo?.DestinationMapPoint?.Graph?.Display || '—'
     },
     tagId() {
-      if (this.IsInspectionAGV) return null
+      if (!this.showTagReading || this.IsInspectionAGV) return null
       return this.vms_data.BCR_State_MoveBase?.tagID
     },
     tagReadText() {
-      if (this.IsInspectionAGV) return '—'
+      if (!this.showTagReading || this.IsInspectionAGV) return '—'
       const id = this.tagId
       return id === null || id === undefined || id === '' ? '—' : String(id)
     },
     tagTone() {
-      if (this.IsInspectionAGV) return 'tone-neutral'
+      if (!this.showTagReading || this.IsInspectionAGV) return 'tone-neutral'
       return Number(this.tagId) > 0 ? 'tone-ok' : 'tone-danger'
     },
     tagHint() {
+      if (!this.showTagReading) return ''
       if (this.IsInspectionAGV) return this.$t('StatusInfo.na')
       return Number(this.tagId) > 0
         ? this.$t('StatusInfo.tag_ok')
@@ -232,8 +239,9 @@ export default {
       return this.vms_data.IsForkHeightAboveSafty ? 'tone-danger' : 'tone-ok'
     },
     metricsGridClass() {
-      // Tag +（載具）+ 定位 + 匹配 + 雷射 +（牙叉）
-      let count = 4
+      // （Tag）+（載具）+ 定位 + 匹配 + 雷射 +（牙叉）
+      let count = 3
+      if (this.showTagReading) count += 1
       if (!this.IsInspectionAGV) count += 1
       if (this.isForkAgv) count += 1
       return `cols-${count}`

@@ -19,7 +19,7 @@
         </SideMetricSection>
       </template>
       <template v-else>
-        <SideMetricSection :title="primaryTitle">
+        <SideMetricSection v-if="showTagReading" :title="primaryTitle">
           <div class="side-metric-value" :class="{ 'is-warning': !isInspectionAgv && !hasValidTag }">
             <div>{{ primaryValueText }}</div>
           </div>
@@ -59,11 +59,15 @@ export default {
     ioConnected: { type: Boolean, default: false },
     isBrakeSwitchRelease: { type: Boolean, default: false },
     isInspectionAgv: { type: Boolean, default: false },
+    isUniversalAgv: { type: Boolean, default: false },
   },
   emits: ['localize'],
   computed: {
+    showTagReading() {
+      return !this.isUniversalAgv
+    },
     showOffsetDetail() {
-      return this.ioConnected && this.isBrakeSwitchRelease && !this.isInspectionAgv
+      return this.showTagReading && this.ioConnected && this.isBrakeSwitchRelease && !this.isInspectionAgv
     },
     tagId() {
       return this.vmsData?.BCR_State_MoveBase?.tagID

@@ -313,7 +313,7 @@ export default {
       var handlerDataChanged = () => {
         this.back_end_server_err = false;
         this.back_end_server_connecting = false;
-        if (this.VMSData.Tag > 0) {
+        if (this.VMSData.Agv_Type != 2330 && this.VMSData.Tag > 0) {
           //this.MapDataPublishOut();
           if (this.VMSData.Tag != this.previous_tagID) {
             Notifier.Primary(`Tag Detected:${this.VMSData.Tag}`, 'top', 800);

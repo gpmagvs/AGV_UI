@@ -71,6 +71,7 @@
               :io-connected="IOConnected"
               :is-brake-switch-release="isBrakeSwitchRelease"
               :is-inspection-agv="Is_TSMC_MiniAGV"
+              :is-universal-agv="IsUniversalAGV"
               @localize="HandleLocalizationClick"
             />
             <div class="side-metrics__row">
@@ -161,6 +162,9 @@ export default {
     },
     Is_TSMC_MiniAGV() {
       return AGVStatusStore.getters.IsInspectionAGV
+    },
+    IsUniversalAGV() {
+      return AGVStatusStore.getters.IsUniversalAGV
     },
     Is_Fork_AGV() {
       return AGVStatusStore.getters.IsForkAGV
