@@ -239,6 +239,7 @@
   "logout-confirm": "Do you confirm to Logout ?",
   "VMSTask.TaskDelivery.TaskDispatchConfirm": "TASK DISPATCH CONFIRM",
   "VMSTask.MapShow.ReLoadMapFromAGVS": "Reload Map From AGVS",
+  "VMSTask.MapShow.OpenMrmpMap": "MRMP Map",
   "ConnectionStates.AGVS": "AGVS",
   "ConnectionStates.AGVControlSys": "VCS",
   "ConnectionStates.IOModule": "IO",

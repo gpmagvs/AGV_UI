@@ -2,6 +2,10 @@
   <div class="mrmp-map-editor">
     <header class="topbar">
       <div class="topbar-identity">
+        <button type="button" class="home-btn" title="回到主頁" @click="goHome">
+          <i class="bi bi-house"></i>
+          主頁
+        </button>
         <h1>MRMP 圖資</h1>
         <button type="button" class="map-chip" title="圖資設定" @click="openSettings('map')">
           <i class="bi bi-map"></i>
@@ -2180,6 +2184,20 @@ export default {
         reader.readAsDataURL(file)
       })
     },
+    async goHome() {
+      if (this.dirty) {
+        try {
+          await ElMessageBox.confirm('圖資有未儲存的變更，確定回到主頁？', '尚未儲存', {
+            type: 'warning',
+            confirmButtonText: '回到主頁',
+            cancelButtonText: '取消'
+          })
+        } catch {
+          return
+        }
+      }
+      await this.$router.push('/')
+    },
     async clearLocal() {
       try {
         await ElMessageBox.confirm('確定清除本地 MRMP 圖資？不會影響舊 NavingMap。', '清除確認', {
@@ -3058,6 +3076,26 @@ export default {
     font-size: 16px;
     font-weight: 650;
     white-space: nowrap;
+  }
+}
+
+.home-btn {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-soft);
   }
 }
 

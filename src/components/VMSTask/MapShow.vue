@@ -10,6 +10,9 @@
         </el-button>
         <el-button type="primary" :loading="reloadMapRequesting" @click="ReloadMapFromAGVS()">{{
           $t('VMSTask.MapShow.ReLoadMapFromAGVS') }}</el-button>
+        <el-button @click="GoToMrmpMap()">
+          <i class="bi bi-map me-1"></i>{{ $t('VMSTask.MapShow.OpenMrmpMap') }}
+        </el-button>
         <div class="w-100 d-flex flex-row justify-content-end">
           <span class="p-1">MAP</span>
           <div>
@@ -259,6 +262,9 @@ export default {
     },
   },
   methods: {
+    GoToMrmpMap() {
+      this.$router.push('/mrmp-map')
+    },
     Reload() {
       //TODO RELOAD MAP
     },
