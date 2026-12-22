@@ -1,0 +1,101 @@
+@use './v3-mixins' as v3;
+
+/* /v3 設計 token：顏色、字級、間距、觸控尺寸只在此定義 */
+.v3-root {
+  /* 中性色：平時畫面以此為主 */
+  --v3-bg: #eceff2;
+  --v3-surface: #ffffff;
+  --v3-surface-sunken: #f5f7f9;
+  --v3-line: #d3d9e0;
+  --v3-text: #16202b;
+  --v3-text-muted: #556270;
+
+  /* 互動色 */
+  --v3-accent: #1b5a93;
+  --v3-accent-soft: #e4eef7;
+  --v3-on-accent: #ffffff;
+
+  /* 狀態色：只用來表達車輛狀態 */
+  --v3-ok: #1a7440;
+  --v3-ok-soft: #e2f3e8;
+  --v3-warn: #8f5a00;
+  --v3-warn-soft: #fdf0d3;
+  --v3-danger: #b3201c;
+  --v3-danger-soft: #fce5e3;
+  --v3-info: #1b5a93;
+  --v3-info-soft: #e4eef7;
+
+  /* 字級 */
+  --v3-font-xs: 14px;
+  --v3-font-sm: 16px;
+  --v3-font-md: 18px;
+  --v3-font-lg: 24px;
+  --v3-font-xl: 32px;
+  --v3-font-hero: clamp(44px, 7vw, 84px);
+
+  /* 間距與圓角 */
+  --v3-gap-sm: 8px;
+  --v3-gap: 12px;
+  --v3-gap-lg: 20px;
+  --v3-radius: 8px;
+
+  /* 觸控尺寸：主要按鈕與一般觸控目標 */
+  --v3-touch-primary: 60px;
+  --v3-touch: 48px;
+
+  /* 版面 */
+  --v3-header-height: 64px;
+  --v3-rail-width: 232px;
+  --v3-emo-size: 136px;
+
+  color: var(--v3-text);
+  background: var(--v3-bg);
+  font-family: 'Segoe UI', 'Microsoft JhengHei', 'Noto Sans TC', system-ui, sans-serif;
+  font-size: var(--v3-font-sm);
+  text-align: left;
+
+  @include v3.short {
+    --v3-font-hero: clamp(36px, 5.4vw, 60px);
+    --v3-font-lg: 21px;
+    --v3-font-xl: 27px;
+    --v3-gap: 8px;
+    --v3-gap-lg: 12px;
+    --v3-touch-primary: 52px;
+    --v3-header-height: 56px;
+    --v3-rail-width: 208px;
+    --v3-emo-size: 104px;
+  }
+
+  @include v3.narrow {
+    --v3-font-hero: clamp(34px, 8vw, 60px);
+    --v3-emo-size: 112px;
+  }
+}
+
+/* 狀態色調：元件加上 tone class 後，以 --tone / --tone-soft 取色 */
+.v3-root {
+  .v3-tone-neutral {
+    --tone: var(--v3-text-muted);
+    --tone-soft: var(--v3-surface-sunken);
+  }
+
+  .v3-tone-ok {
+    --tone: var(--v3-ok);
+    --tone-soft: var(--v3-ok-soft);
+  }
+
+  .v3-tone-warn {
+    --tone: var(--v3-warn);
+    --tone-soft: var(--v3-warn-soft);
+  }
+
+  .v3-tone-danger {
+    --tone: var(--v3-danger);
+    --tone-soft: var(--v3-danger-soft);
+  }
+
+  .v3-tone-info {
+    --tone: var(--v3-info);
+    --tone-soft: var(--v3-info-soft);
+  }
+}

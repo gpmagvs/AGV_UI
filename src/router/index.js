@@ -7,6 +7,8 @@ import HomeViewV2 from '@/views/Version2/HomeView.vue'
 import Admin from '@/views/Admin.vue'
 import MainStatuShow from '@/components/Version2/MainStatuShow.vue'
 import { UIStore } from '@/store'
+import { V3_ROUTE } from '@/constants/v3Pages'
+import { canUseEngineerView } from '@/composables/v3/useEngineerAccess'
 import AgvOverview from '@/components/AGVStatusOverview.vue';
 const routes = [
   {
@@ -94,6 +96,34 @@ const routes = [
         component: () =>
           import(/* webpackChunkName: "about" */ '../views/RDTestView.vue'),
       },
+    ]
+  },
+  {
+    path: '/v3',
+    name: V3_ROUTE.ROOT,
+    component: () => import('@/views/v3/V3Shell.vue'),
+    children: [
+      {
+        path: '',
+        name: V3_ROUTE.OPERATOR,
+        component: () => import('@/views/v3/V3OperatorView.vue')
+      },
+      {
+        path: 'alarm',
+        name: V3_ROUTE.ALARM,
+        component: () => import('@/views/v3/V3AlarmView.vue')
+      },
+      {
+        path: 'operation/:group?/:section?',
+        name: V3_ROUTE.OPERATION,
+        component: () => import('@/views/v3/V3SectionView.vue')
+      },
+      {
+        path: 'engineer/:group?/:section?',
+        name: V3_ROUTE.ENGINEER,
+        component: () => import('@/views/v3/V3SectionView.vue'),
+        beforeEnter: () => canUseEngineerView() || { name: V3_ROUTE.OPERATOR }
+      }
     ]
   },
   {

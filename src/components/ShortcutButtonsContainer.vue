@@ -12,6 +12,7 @@ import MoveControlShortcutButton from '@/components/MoveControlShortcutButton.vu
 import ManualOperationShortcutButton from '@/components/ManualOperationShortcutButton.vue'
 import IoShortcutButton from '@/components/IoShortcutButton.vue'
 import StatusShortcutButton from '@/components/StatusShortcutButton.vue'
+import { V3_ROUTE } from '@/constants/v3Pages'
 
 export default {
   name: 'ShortcutButtonsContainer',
@@ -30,6 +31,8 @@ export default {
       if (routeName === 'tsmc-hmi' || routePath === '/tsmc') return false
       if (routeName === 'idle' || routePath === '/idle') return false
       if (routeName === 'mrmp-map-editor' || routePath === '/mrmp-map') return false
+      // /v3 有自己的導航與操作區
+      if (this.$route?.matched?.some(({ name }) => name === V3_ROUTE.ROOT)) return false
       return true
     }
   }

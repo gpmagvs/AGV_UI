@@ -106,6 +106,7 @@
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { AlarmTableAPI } from '@/api/VMSAPI.js'
+import { getV3ReturnPath } from '@/utils/homeRoute'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Check, ArrowLeft, Search, Plus, Warning, Upload, Download } from '@element-plus/icons-vue'
 
@@ -359,7 +360,7 @@ const handleSave = async () => {
 
 // 返回主頁
 const handleBack = () => {
-    router.push({ name: 'home' })
+    router.push(getV3ReturnPath() ?? { name: 'home' })
 }
 
 // Debounce 函數

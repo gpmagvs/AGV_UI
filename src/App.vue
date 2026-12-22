@@ -2,7 +2,7 @@
   <!--<div class="appcontainer" v-bind:style="AppBorderStyle" style="width:100vw">-->
   <div class="appcontainer" style="width:100vw;height:100vh" v-loading.fullscreen.lock="loading"
     element-loading-text="GPM AGV" element-loading-background="rgba(0,0,0, 0.8)">
-    <div v-if="connectionAlertVisible" class="connection-alert-bar">
+    <div v-if="!isV3 && connectionAlertVisible" class="connection-alert-bar">
       <div class="connection-alert-card" role="alert">
         <div class="connection-alert-icon" aria-hidden="true">
           <el-icon :size="22">
@@ -27,7 +27,7 @@
       </div>
     </div>
     <div class="fixed-bottom text-right" style="bottom:40px !important;"
-      v-if="!isTsmcHmi && CurrentAlarms != undefined && CurrentAlarms.length > 0" id="vcs-alarms">
+      v-if="!isTsmcHmi && !isV3 && CurrentAlarms != undefined && CurrentAlarms.length > 0" id="vcs-alarms">
       <div v-for="(alarmObj, code) in AlarmCodesGroup" :key="code">
         <el-alert @click="HandleAlarmSheetClick(code)" show-icon
           :type="alarmObj.Alarm.ELevel == 0 ? 'warning' : 'error'"
@@ -72,6 +72,7 @@ import ShortcutButtonsContainer from '@/components/ShortcutButtonsContainer.vue'
 import NotificationHistoryDialog from '@/components/NotificationHistoryDialog.vue'
 import { Close, WarningFilled } from '@element-plus/icons-vue'
 import { MAIN_TAB, OPERATOR_TAB } from '@/constants/tabPages'
+import { V3_ROUTE } from '@/constants/v3Pages'
 
 export default {
   components: {
@@ -187,6 +188,10 @@ export default {
     },
     isTsmcHmi() {
       return this.$route?.name === 'tsmc-hmi' || this.$route?.path === '/tsmc'
+    },
+    /** /v3 自行顯示異常與連線狀態，不使用底部告警堆疊與通訊連線異常視窗 */
+    isV3() {
+      return !!this.$route?.matched?.some(({ name }) => name === V3_ROUTE.ROOT)
     },
     AppBorderStyle() {
 

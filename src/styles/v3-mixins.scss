@@ -1,0 +1,29 @@
+/* /v3 版面斷點：依內容是否擠壓決定，不綁定單一解析度 */
+
+/// 窄螢幕或直式螢幕：操作區移到底部
+@mixin narrow {
+  @media (max-width: 899px), (orientation: portrait) {
+    @content;
+  }
+}
+
+/// 矮螢幕（例如 1024x600 面板）：縮小間距與次要尺寸
+@mixin short {
+  @media (max-height: 699px) {
+    @content;
+  }
+}
+
+/// 矮的橫式螢幕：操作區在右側且高度吃緊
+@mixin short-landscape {
+  @media (max-height: 699px) and (min-width: 900px) and (orientation: landscape) {
+    @content;
+  }
+}
+
+/// 單行文字過長時以省略號顯示
+@mixin ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

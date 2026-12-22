@@ -628,6 +628,7 @@ import MrmpMapSettingsForm from '@/components/MrmpMap/MrmpMapSettingsForm.vue'
 import MrmpVehicleControlCard from '@/components/MrmpMap/MrmpVehicleControlCard.vue'
 import bus from '@/event-bus'
 import { AGVStatusStore } from '@/store'
+import { getV3ReturnPath } from '@/utils/homeRoute'
 
 const STRATEGY_LABELS = {
   INSCRIBED_VALIDATED: '車寬膨脹 + 車體驗證',
@@ -2196,7 +2197,7 @@ export default {
           return
         }
       }
-      await this.$router.push('/')
+      await this.$router.push(getV3ReturnPath() ?? '/')
     },
     async clearLocal() {
       try {
