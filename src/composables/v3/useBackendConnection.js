@@ -14,24 +14,36 @@ const connectionState = ref(CONNECTION.CONNECTING)
 const hasReceivedStatus = ref(false)
 let isListening = false
 
+/** 車載約每 250 ms 推一次狀態；超過此時間沒收到，畫面上的資料已不是現況 */
+const STATUS_STALE_MS = 5000
+let lastAliveAt = 0
+
 function startListening() {
   if (isListening) return
   isListening = true
 
-  bus.on('hub-connected', () => { connectionState.value = CONNECTION.CONNECTED })
-  bus.on('hub-reconnecting', () => { connectionState.value = CONNECTION.CONNECTING })
-  bus.on('ws_disconnect', () => { connectionState.value = CONNECTION.DISCONNECTED })
+  // 由 AGVDataFetchWorker 發出，值與 CONNECTION 相同
+  bus.on('hub-state', (state) => {
+    connectionState.value = state
+    if (state === CONNECTION.CONNECTED) lastAliveAt = Date.now()
+  })
 
-  // 自動重連成功時沒有事件，以收到新的車輛狀態判定已恢復
   effectScope(true).run(() => {
     watch(
       () => AGVStatusStore.state.AGVStatus,
       () => {
         connectionState.value = CONNECTION.CONNECTED
         hasReceivedStatus.value = true
+        lastAliveAt = Date.now()
       }
     )
   })
+
+  // 網路卡住時連線可能還沒關閉，SignalR 最長要 30 秒才發現；資料過期就不可再顯示為已連線
+  setInterval(() => {
+    if (connectionState.value !== CONNECTION.CONNECTED || !hasReceivedStatus.value) return
+    if (Date.now() - lastAliveAt > STATUS_STALE_MS) connectionState.value = CONNECTION.CONNECTING
+  }, 1000)
 }
 
 export function useBackendConnection() {

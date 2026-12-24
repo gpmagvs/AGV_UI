@@ -11,6 +11,32 @@ import * as signalR from "@microsoft/signalr";
 // })
 var HubConnection = null;
 
+/** 單次連線最多等待時間。瀏覽器與 SignalR 預設會等一分鐘以上，網路不穩時會一直停在「連線中」 */
+var CONNECT_TIMEOUT = 5000;
+/** 首次連線或重建連線失敗後，隔多久再試 */
+var START_RETRY_DELAY = 3000;
+var startTimer = null;
+
+/** 逾時未連上就放棄，讓 SignalR 進行下一次重試 */
+class TimeoutWebSocket extends WebSocket {
+    constructor(url, protocols) {
+        super(url, protocols);
+        const timer = setTimeout(() => this.close(), CONNECT_TIMEOUT);
+        this.addEventListener('open', () => clearTimeout(timer));
+        this.addEventListener('close', () => clearTimeout(timer));
+    }
+}
+
+/** 連線狀態（connecting / connected / disconnected）；頁面隱藏時也要發，否則回到頁面會停在舊狀態 */
+function emitHubState(state) {
+    bus.emit('hub-state', state);
+}
+
+function scheduleStart(delay) {
+    clearTimeout(startTimer);
+    startTimer = setTimeout(StartHubConnection, delay);
+}
+
 // 记录上次页面隐藏日志的时间戳
 var lastHiddenLogTime = 0;
 var HIDDEN_LOG_INTERVAL = 3000;
@@ -95,6 +121,7 @@ function handleVisibilityChange() {
         if (isDisconnectedByHidden && !HubConnection) {
             console.log('[AGVDataFetchWorker] 重新建立連接...');
             isDisconnectedByHidden = false;
+            emitHubState('connecting');
             StartHubConnection();
         }
     }
@@ -155,8 +182,14 @@ function StoreDIOData(DIOTableData) {
     }
 }
 function StartHubConnection() {
+    clearTimeout(startTimer);
     HubConnection = new signalR.HubConnectionBuilder()
-        .withUrl(`${param.backend_host}/FrontendHub`)
+        // 直接用 WebSocket：少一次 negotiate 往返，也不會在失敗時改試較慢的傳輸方式
+        .withUrl(`${param.backend_host}/FrontendHub`, {
+            transport: signalR.HttpTransportType.WebSockets,
+            skipNegotiation: true,
+            WebSocket: TimeoutWebSocket
+        })
         .withAutomaticReconnect([0, 1000, 2000, 3000])
         .build();
     HubConnection.on('ReceiveData', (user, data) => {
@@ -240,6 +273,7 @@ function StartHubConnection() {
     HubConnection.onreconnecting(() => {
         console.warn('reconnecting');
         safeEmit('hub-reconnecting');
+        emitHubState('connecting');
     })
 
     HubConnection.on('maintain-mode-status', data => {
@@ -271,17 +305,17 @@ function StartHubConnection() {
     })
 
     HubConnection.onreconnected(() => {
+        emitHubState('connected');
         NotificationStore.dispatch('fetch');
     })
 
     HubConnection.onclose(() => {
         console.log('SignalR  Disconnect');
         safeEmit('ws_disconnect', undefined);
+        emitHubState('disconnected');
         // 如果不是因隱藏而斷開，則自動重連
         if (!isDisconnectedByHidden) {
-            setTimeout(() => {
-                StartHubConnection();
-            }, 1000);
+            scheduleStart(1000);
         }
     })
     try {
@@ -291,12 +325,13 @@ function StartHubConnection() {
                 isDisconnectedByHidden = false; // 重置標誌
                 NotificationStore.dispatch('fetch'); // 補拉提示訊息（重新整理 / 重連後仍可顯示）
                 safeEmit('hub-connected');
+                emitHubState('connected');
             })
             .catch(er => {
                 console.log('SignalR Connection Error');
-                setTimeout(() => {
-                    StartHubConnection();
-                }, 10000);
+                // 連線失敗不會觸發 onclose，要在這裡回報
+                emitHubState('disconnected');
+                scheduleStart(START_RETRY_DELAY);
             });
     } catch {
     }
