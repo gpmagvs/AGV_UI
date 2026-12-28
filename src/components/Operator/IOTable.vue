@@ -5,6 +5,12 @@
         @page_changed="(ev) => { pagecurrent = ev - 1 }"
         :pageSize="16"
         :totalCount="table_data.length"></jw-pagination>
+      <div class="address-mode" role="group" aria-label="Address 顯示格式">
+        <button type="button" :class="{ active: addressDisplay.isHex }" :aria-pressed="addressDisplay.isHex"
+          @click="addressDisplay.isHex = true">HEX</button>
+        <button type="button" :class="{ active: !addressDisplay.isHex }" :aria-pressed="!addressDisplay.isHex"
+          @click="addressDisplay.isHex = false">DEC</button>
+      </div>
     </div>
     <div class="border mt-1 flex-fill">
       <el-table
@@ -20,7 +26,7 @@
         @cell-mouse-enter="cellMouseEnterHandler"
         @cell-mouse-leave="cellMouseLeaveHandler"
         style="width:99%">
-        <el-table-column label="Address" prop="Address" width="70"></el-table-column>
+        <el-table-column label="Address" prop="Address" width="70" :formatter="AddressFormatter"></el-table-column>
         <el-table-column v-if="isOutput" width="80">
           <template #default="scope">
             <el-button
@@ -35,17 +41,22 @@
     </div>
     <b-modal v-model="DIOChangeComfirmDialogShow" :centered="true" title="DIO Change Confirm" @ok="WriteDIOHandle">
       <p>
-        <b>[{{ toChangeAddress }}]</b> will changed from <b>{{ toChangeState ? 0 : 1 }}</b> to <b>{{ toChangeState ? 1 : 0 }}</b>.
+        <b>[{{ FormatAddress(toChangeAddress) }}]</b> will changed from <b>{{ toChangeState ? 0 : 1 }}</b> to <b>{{ toChangeState ? 1 : 0 }}</b>.
       </p>
       <p>Are you sure?</p>
     </b-modal>
   </div>
 </template>
 <script>
+import { reactive } from 'vue'
 import { clsRegister } from '@/ViewModels/clsDIOTable';
 import { DIO } from '@/api/VMSAPI.js'
 import { UserStore } from '@/store'
 import jwPagination from '../UIComponents/jw-pagination.vue';
+
+// Input / Output 表格共用同一個位址顯示模式，切換分頁時不會被重設
+const addressDisplay = reactive({ isHex: true })
+
 export default {
   components: {
     jwPagination,
@@ -94,6 +105,7 @@ export default {
   },
   data() {
     return {
+      addressDisplay,
       Registers: [
       ],
       pagecurrent: 0,
@@ -130,6 +142,15 @@ export default {
       } catch (error) {
         return 'off-row';
       }
+    },
+    /** 僅轉換顯示文字(X000A -> 10)；寫入 IO 時仍須使用原始位址 */
+    FormatAddress(address) {
+      if (this.addressDisplay.isHex || !/^[XY][0-9A-F]+$/i.test(address))
+        return address;
+      return parseInt(address.slice(1), 16);
+    },
+    AddressFormatter(row, column, cellValue, index) {
+      return this.FormatAddress(cellValue);
     },
     StateFormatter(row, column, cellValue, index) {
       return cellValue == true ? 1 : 0;
@@ -168,7 +189,7 @@ export default {
           this.$swal.fire(
             {
               title: 'Warning',
-              text: '確定要將 ' + row.Address + '的狀態改為' + (row.State ? 0 : 1) + '嗎?',
+              text: '確定要將 ' + this.FormatAddress(row.Address) + ' 的狀態改為' + (row.State ? 0 : 1) + '嗎?',
               icon: 'warning',
               showCancelButton: true,
               confirmButtonText: 'OK',
@@ -196,6 +217,32 @@ export default {
 <style lang="scss">
 // Element Plus 背景色畫在 td，需同時覆寫 cell / hover，避免 on-row 白字卻吃到表格灰底
 .io-table {
+  // 與上方分頁按鈕等寬對齊的 HEX / DEC 分段按鈕
+  .address-mode {
+    display: flex;
+    flex-direction: column;
+    width: 42px;
+    margin: 16px 4px 4px;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    overflow: hidden;
+
+    button {
+      height: 32px;
+      padding: 0;
+      border: 0;
+      background-color: #f8f9fa;
+      color: #6c757d;
+      font-size: 12px;
+      font-weight: bold;
+
+      &.active {
+        background-color: rgb(13, 110, 253);
+        color: #fff;
+      }
+    }
+  }
+
   .el-table {
     .on-row {
       --el-table-tr-bg-color: rgb(13, 110, 253);
