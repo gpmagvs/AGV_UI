@@ -172,6 +172,14 @@
                     <el-input-number v-model="editX" size="small" :step="0.1" controls-position="right" @change="applyEditLive" />
                     <el-input-number v-model="editY" size="small" :step="0.1" controls-position="right" @change="applyEditLive" />
                   </div>
+                  <label>SLAM X / Y m</label>
+                  <div
+                    class="pair slam-readonly"
+                    :title="dirty ? '依目前（未儲存）的解析度與原點換算，不可編輯' : '由像素座標換算，不可編輯'"
+                  >
+                    <span>{{ selectedStationSlam ? selectedStationSlam.x.toFixed(3) : '—' }}</span>
+                    <span>{{ selectedStationSlam ? selectedStationSlam.y.toFixed(3) : '—' }}</span>
+                  </div>
                   <template v-if="stationRequiresPeers(editType)">
                     <template v-if="stationAllowsGatewayFalse(editType)">
                     <label>可自由導航</label>
@@ -842,17 +850,16 @@ export default {
       const p = this.cursorPixel
       return p ? `(${p.x.toFixed(1)}, ${this.flipY(p.y).toFixed(1)})` : '—'
     },
-    /** 游標 PNG 像素換算成 SLAM 座標（vehiclePosePng 的反向換算），使用頁面上目前的解析度與原點。 */
     cursorSlamText() {
       const p = this.cursorPixel
-      const resolution = Number(this.resolution)
-      if (!p || !(resolution > 0)) return '—'
-      const theta = Number(this.originTheta) || 0
-      const cos = Math.cos(theta)
-      const sin = Math.sin(theta)
-      const slamX = Number(this.originX) + resolution * (p.x * cos - p.y * sin)
-      const slamY = Number(this.originY) + resolution * (p.x * sin + p.y * cos)
-      return `(${slamX.toFixed(2)}, ${slamY.toFixed(2)})`
+      const slam = p ? this.pixelToSlam(p.x, p.y) : null
+      return slam ? `(${slam.x.toFixed(2)}, ${slam.y.toFixed(2)})` : '—'
+    },
+    /** 選取站點的 SLAM 座標（唯讀顯示）；無法換算時為 null。 */
+    selectedStationSlam() {
+      if (this.selected?.kind !== 'station') return null
+      const station = this.stations.find((s) => s.id === this.selected.id)
+      return station ? this.pixelToSlam(station.node_x, station.node_y) : null
     },
     mapDisplayName() {
       return this.mapName || this.mapId || '未命名地圖'
@@ -1125,6 +1132,20 @@ export default {
       const height = Number(this.imageHeight)
       if (!(height > 0)) return Number(y)
       return Math.round((height - Number(y)) * 1e6) / 1e6
+    },
+    /**
+     * 內部像素座標（左下原點）換算成 SLAM 座標（vehiclePosePng 的反向換算），使用頁面上目前的解析度與原點。
+     * 無法換算時回傳 null。
+     */
+    pixelToSlam(pixelX, pixelY) {
+      const resolution = Number(this.resolution)
+      if (!(resolution > 0)) return null
+      const theta = Number(this.originTheta) || 0
+      const cos = Math.cos(theta)
+      const sin = Math.sin(theta)
+      const x = Number(this.originX) + resolution * (Number(pixelX) * cos - Number(pixelY) * sin)
+      const y = Number(this.originY) + resolution * (Number(pixelX) * sin + Number(pixelY) * cos)
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
     },
     /** 本地 pixel（左下原點、Y 向上）與 OL 座標一致 */
     toOl(x, y) {
@@ -3591,6 +3612,14 @@ export default {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
+}
+.slam-readonly {
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+  text-align: center;
+  user-select: text;
 }
 
 .item-list {

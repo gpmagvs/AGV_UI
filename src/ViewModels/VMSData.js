@@ -90,6 +90,15 @@ class VMSData {
     player: 'ros-sound-play',
     playingAudio: 'alarm',
   }
+  /**超音波感測器距離與防護狀態 */
+  UltrasonicStatus = {
+    HasReceivedData: false,
+    IsDataValid: false,
+    IsBypass: false,
+    SpeedDecreaseDistance: 0,
+    StopDistance: 0,
+    Sensors: [],
+  }
 }
 export class clsOrderInfo {
   DestineName = ""

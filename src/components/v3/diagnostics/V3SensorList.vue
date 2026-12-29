@@ -1,7 +1,7 @@
 <template>
   <div class="v3-sensor-list">
     <section v-for="group in groups" :key="group.kind">
-      <h3>{{ $t(`V3.sensor.kind_${group.kind}`) }}</h3>
+      <h3>{{ $t(`V3.sensor.kind_${group.kind}`) }}<template v-if="kindNotes[group.kind]">（{{ kindNotes[group.kind] }}）</template></h3>
       <button v-for="sensor in group.sensors" :key="sensor.id" type="button" class="v3-sensor-list__row"
         :class="{ 'is-selected': sensor.id === selectedId }" :aria-pressed="sensor.id === selectedId" @click="$emit('select', sensor.id)">
         <span>{{ sensor.label }}</span>
@@ -15,11 +15,13 @@
 import { computed } from 'vue'
 import V3StatusBadge from '@/components/v3/base/V3StatusBadge.vue'
 
-const KINDS = ['laser', 'contact', 'driver']
+const KINDS = ['laser', 'ultrasonic', 'contact', 'driver']
 
 const props = defineProps({
   /** useSensors 的 sensors */
   sensors: { type: Array, required: true },
+  /** 顯示在群組標題後的補充說明，以感測器種類為 key */
+  kindNotes: { type: Object, default: () => ({}) },
   selectedId: { type: String, default: '' }
 })
 defineEmits(['select'])

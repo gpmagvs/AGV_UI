@@ -2,10 +2,12 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DIOStore, SystemSettingsStore } from '@/store'
 import { CONTACT_SENSORS, DEFAULT_CONTACT_TYPE, LASER_ZONES, LASER_ZONE_LEVELS } from '@/constants/v3Diagnostics'
+import { toUltrasonicReadings } from '@/utils/ultrasonicStatus'
 import { useDrivers } from './useDrivers'
 import { useVehicleStatus } from './useVehicleStatus'
 
-const STATUS_TONE = Object.freeze({ normal: 'ok', slow: 'warn', stop: 'danger', triggered: 'danger', bypass: 'neutral', fault: 'danger' })
+/** no_data 只用於曾收到資料後中斷的感測器，屬於異常而非未安裝 */
+const STATUS_TONE = Object.freeze({ normal: 'ok', slow: 'warn', stop: 'danger', triggered: 'danger', bypass: 'neutral', fault: 'danger', no_data: 'warn', signal_missing: 'neutral' })
 
 function toSignalMap(signals) {
   return new Map((signals ?? []).map(({ Name: name, State: state }) => [String(name ?? '').trim(), !!state]))
@@ -24,7 +26,7 @@ function resolveLaserStatus(zone, inputs, outputs) {
 /** 車身感測器目前狀態；車上沒有定義的訊號不列出 */
 export function useSensors() {
   const { t } = useI18n({ useScope: 'global' })
-  const { isForkAgv } = useVehicleStatus()
+  const { vehicle, isForkAgv } = useVehicleStatus()
   const { drivers } = useDrivers()
 
   const inputs = computed(() => toSignalMap(DIOStore.getters.DIOStates?.Inputs))
@@ -45,6 +47,17 @@ export function useSensors() {
     LASER_ZONES.map((zone) => ({ zone, status: resolveLaserStatus(zone, inputs.value, outputs.value) }))
       .filter(({ status }) => status)
       .map(({ zone, status }) => toSensor(zone.id, 'laser', status, { side: zone.side }))
+  )
+
+  const ultrasonicSensors = computed(() =>
+    toUltrasonicReadings(vehicle.value.UltrasonicStatus).map(({ id, status, distanceText }) => {
+      const stateLabel = t(`V3.sensor_state.${status}`)
+      return toSensor(`ultrasonic-${id}`, 'ultrasonic', status, {
+        corner: id,
+        distanceText,
+        statusLabel: status === 'no_data' ? stateLabel : `${distanceText} · ${stateLabel}`
+      })
+    })
   )
 
   function isContactTriggered(signal) {
@@ -69,8 +82,9 @@ export function useSensors() {
     }))
   )
 
-  const sensors = computed(() => [...laserZones.value, ...contactSensors.value, ...driverSensors.value])
-  const abnormalSensors = computed(() => [...laserZones.value, ...contactSensors.value].filter(({ tone }) => tone === 'warn' || tone === 'danger'))
+  const bodySensors = computed(() => [...laserZones.value, ...ultrasonicSensors.value, ...contactSensors.value])
+  const sensors = computed(() => [...bodySensors.value, ...driverSensors.value])
+  const abnormalSensors = computed(() => bodySensors.value.filter(({ tone }) => tone === 'warn' || tone === 'danger'))
 
-  return { sensors, laserZones, contactSensors, driverSensors, abnormalSensors, hasIoData }
+  return { sensors, laserZones, ultrasonicSensors, contactSensors, driverSensors, abnormalSensors, hasIoData }
 }

@@ -6,6 +6,13 @@
       <text class="v3-top-view__state" :x="zone.x" :y="zone.y + 20">{{ zone.statusLabel }}</text>
     </g>
 
+    <!-- 車體四角的超音波感測器 -->
+    <g v-for="corner in corners" :key="corner.id" class="v3-top-view__corner" :class="resolveClass(corner)" @click="$emit('select', corner.id)">
+      <circle :cx="corner.dotX" :cy="corner.dotY" r="8" />
+      <text :x="corner.x" :y="corner.y">{{ corner.shortLabel }}</text>
+      <text class="v3-top-view__state" :x="corner.x" :y="corner.y + 19">{{ corner.distanceText }}</text>
+    </g>
+
     <!-- 車體；牙叉車的牙叉朝上，立柱與車身在下 -->
     <rect v-if="bumper" class="v3-top-view__bumper" :class="resolveClass(bumper)" x="121" y="121" width="158" height="198" rx="20"
       @click="$emit('select', bumper.id)" />
@@ -34,6 +41,14 @@ const ZONE_SHAPES = Object.freeze({
   right: { path: 'M288 136 L382 96 Q406 220 382 344 L288 304 Z', x: 340, y: 214 }
 })
 
+/** 超音波感測器的圓點與文字位置，落在四個雷射扇形之間 */
+const CORNER_SHAPES = Object.freeze({
+  front_left: { dotX: 110, dotY: 110, x: 48, y: 44 },
+  front_right: { dotX: 290, dotY: 110, x: 352, y: 44 },
+  rear_left: { dotX: 110, dotY: 330, x: 48, y: 388 },
+  rear_right: { dotX: 290, dotY: 330, x: 352, y: 388 }
+})
+
 const wheel = (x, y) => Object.freeze({ x, y, width: 14, height: 38 })
 /** 以驅動器數量決定輪子位置；牙叉車的輪子在車身段 */
 const WHEEL_SHAPES = Object.freeze({
@@ -58,6 +73,9 @@ const { t } = useI18n({ useScope: 'global' })
 
 const zones = computed(() =>
   props.sensors.filter(({ side }) => side).map((sensor) => ({ ...sensor, ...ZONE_SHAPES[sensor.side], shortLabel: t(`V3.sensor.side_${sensor.side}`) }))
+)
+const corners = computed(() =>
+  props.sensors.filter(({ corner }) => corner).map((sensor) => ({ ...sensor, ...CORNER_SHAPES[sensor.corner], shortLabel: t(`V3.sensor.corner_${sensor.corner}`) }))
 )
 const bumper = computed(() => props.sensors.find(({ id }) => id === 'bumper'))
 
@@ -114,6 +132,38 @@ function resolveClass({ id, tone, status }) {
   }
 
   &.is-selected path {
+    stroke: var(--v3-accent);
+    stroke-width: 4;
+  }
+}
+
+.v3-top-view__corner {
+  cursor: pointer;
+
+  circle {
+    fill: var(--tone);
+    stroke: var(--v3-surface, #fff);
+    stroke-width: 2;
+  }
+
+  text {
+    fill: var(--v3-text);
+    font-size: 14px;
+    text-anchor: middle;
+  }
+
+  .v3-top-view__state {
+    fill: var(--tone);
+    font-weight: 700;
+  }
+
+  &.is-bypass circle {
+    fill: transparent;
+    stroke: var(--tone);
+    stroke-dasharray: 4 3;
+  }
+
+  &.is-selected circle {
     stroke: var(--v3-accent);
     stroke-width: 4;
   }

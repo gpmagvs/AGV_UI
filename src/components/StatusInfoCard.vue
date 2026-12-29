@@ -79,6 +79,16 @@
         </div>
       </section>
 
+      <!-- 超音波感測器：沒有安裝的車不顯示 -->
+      <section v-if="ultrasonicItems.length" class="block ultrasonic-row" :title="ultrasonicNote">
+        <span class="ultrasonic-label">{{ $t('StatusInfo.ultrasonic_title') }}</span>
+        <span v-for="item in ultrasonicItems" :key="item.id" class="ultrasonic-item" :class="item.tone">
+          <span class="ultrasonic-label">{{ item.label }}</span>
+          <span class="ultrasonic-value">{{ item.distanceText }}</span>
+          <span v-if="item.hint" class="ultrasonic-hint">{{ item.hint }}</span>
+        </span>
+      </section>
+
       <!-- God -->
       <section v-if="IsGodUser" class="block god-block">
         <el-button type="primary" plain size="large" @click="show_module_info_drawer = true">
@@ -101,6 +111,16 @@
 import { ROS_STORE } from '@/store/ros_store'
 import { UserStore, UIStore } from '@/store'
 import { MAIN_TAB, OPERATOR_TAB } from '@/constants/tabPages'
+import { toUltrasonicReadings } from '@/utils/ultrasonicStatus'
+
+const ULTRASONIC_TONES = Object.freeze({
+  normal: 'tone-ok',
+  slow: 'tone-warn',
+  stop: 'tone-danger',
+  bypass: 'tone-neutral',
+  signal_missing: 'tone-neutral',
+  no_data: 'tone-warn',
+})
 
 export default {
   props: {
@@ -237,6 +257,19 @@ export default {
     },
     forkTone() {
       return this.vms_data.IsForkHeightAboveSafty ? 'tone-danger' : 'tone-ok'
+    },
+    ultrasonicItems() {
+      return toUltrasonicReadings(this.vms_data.UltrasonicStatus).map((reading) => ({
+        ...reading,
+        tone: ULTRASONIC_TONES[reading.status],
+        label: this.$t(`StatusInfo.ultrasonic_${reading.id}`),
+        // 正常時只顯示距離，節省版面
+        hint: reading.status === 'normal' ? '' : this.$t(`StatusInfo.ultrasonic_state_${reading.status}`),
+      }))
+    },
+    ultrasonicNote() {
+      const { StopDistance: stop, SpeedDecreaseDistance: slow } = this.vms_data.UltrasonicStatus
+      return this.$t('StatusInfo.ultrasonic_note', { stop, slow })
     },
     metricsGridClass() {
       // （Tag）+（載具）+ 定位 + 匹配 + 雷射 +（牙叉）
@@ -456,6 +489,52 @@ export default {
 .metrics-block {
   padding-top: 12px;
   padding-bottom: 12px;
+}
+
+.ultrasonic-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 24px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-size: 0.9rem;
+}
+
+.ultrasonic-item {
+  --ultrasonic-tone: var(--sb-muted);
+
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+
+  &.tone-ok {
+    --ultrasonic-tone: var(--sb-ok);
+  }
+
+  &.tone-warn {
+    --ultrasonic-tone: var(--sb-warn);
+  }
+
+  &.tone-danger {
+    --ultrasonic-tone: var(--sb-danger);
+  }
+}
+
+.ultrasonic-label {
+  color: var(--sb-muted);
+}
+
+.ultrasonic-value,
+.ultrasonic-hint {
+  color: var(--ultrasonic-tone);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ultrasonic-hint {
+  font-size: 0.8rem;
 }
 
 .path-row {

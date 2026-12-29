@@ -7,7 +7,7 @@
       <V3VehicleTopView :sensors="sensors" :selected-id="selectedId" :has-fork="isForkAgv" @select="toggleSelection" />
     </V3Card>
     <V3Card align-top :title="$t('V3.sensor.list')">
-      <V3SensorList v-if="sensors.length" :sensors="sensors" :selected-id="selectedId" @select="toggleSelection" />
+      <V3SensorList v-if="sensors.length" :sensors="sensors" :kind-notes="kindNotes" :selected-id="selectedId" @select="toggleSelection" />
       <V3EmptyState v-if="!hasIoData" :message="$t('V3.sensor.no_io')" />
     </V3Card>
     <V3LaserModeCard class="v3-sensor-page__laser" />
@@ -27,8 +27,13 @@ import { useSensors } from '@/composables/v3/useSensors'
 import { useVehicleStatus } from '@/composables/v3/useVehicleStatus'
 
 const { t } = useI18n({ useScope: 'global' })
-const { isForkAgv } = useVehicleStatus()
+const { vehicle, isForkAgv } = useVehicleStatus()
 const { sensors, hasIoData } = useSensors()
+
+const kindNotes = computed(() => {
+  const { StopDistance: stop, SpeedDecreaseDistance: slow } = vehicle.value.UltrasonicStatus ?? {}
+  return { ultrasonic: t('StatusInfo.ultrasonic_note', { stop, slow }) }
+})
 
 /** 車體圖與清單共用同一個選取項目 */
 const selectedId = ref('')

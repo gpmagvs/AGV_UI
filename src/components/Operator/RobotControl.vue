@@ -4,7 +4,7 @@
       <i class="bi bi-robot"></i>
       <div class="empty-title">{{ $t('robot.no_robot') }}</div>
       <div v-if="controlType" class="empty-sub">{{ $t('robot.control_type') }}: {{ controlType }}</div>
-      <el-button size="small" @click="RefreshStatus">{{ $t('robot.refresh') }}</el-button>
+      <el-button @click="RefreshStatus">{{ $t('robot.refresh') }}</el-button>
     </div>
 
     <template v-else>
@@ -15,206 +15,161 @@
           <span v-if="status.serialNumber" class="bar-sn">{{ status.serialNumber }}</span>
         </div>
         <div class="bar-actions">
-          <el-switch
-            v-model="autoRefresh"
-            size="small"
-            inline-prompt
-            :active-text="$t('robot.auto_refresh_short')"
-            :inactive-text="$t('robot.auto_refresh_short')"
-          />
-          <button type="button" class="icon-btn" :disabled="busy" :title="$t('robot.refresh')" @click="RefreshStatus">
+          <el-switch v-model="autoRefresh" :active-text="$t('robot.auto_refresh')" />
+          <el-button :disabled="busy" @click="RefreshStatus">
             <i class="bi bi-arrow-clockwise"></i>
-          </button>
-          <button type="button" class="icon-btn" :title="$t('robot.section_ur')" @click="OpenAdvanced">
+            <span class="bar-action-text">{{ $t('robot.refresh') }}</span>
+          </el-button>
+          <el-button @click="OpenAdvanced">
             <i class="bi bi-sliders"></i>
-          </button>
+            <span class="bar-action-text">{{ $t('robot.section_ur') }}</span>
+          </el-button>
         </div>
       </header>
 
-      <div class="robot-body">
-        <aside class="status-rail">
-          <div class="metric" :class="modeTone">
-            <span class="metric-k">{{ $t('robot.robot_mode') }}</span>
-            <span class="metric-v">{{ formatMode(status.robotMode) }}</span>
-          </div>
-          <div class="metric">
-            <span class="metric-k">{{ $t('robot.safety_mode') }}</span>
-            <span class="metric-v">{{ displayOrDash(status.safetyMode) }}</span>
-          </div>
-          <div class="metric" :class="{ 'is-run': status.isProgramRunning }">
-            <span class="metric-k">{{ $t('robot.program_state') }}</span>
-            <span class="metric-v">{{ programStateShort }}</span>
-          </div>
-          <div class="metric-row">
-            <div class="metric compact">
-              <span class="metric-k">{{ $t('robot.running') }}</span>
-              <span class="metric-v" :class="{ 'is-run': status.isProgramRunning }">{{ onOff(status.isProgramRunning) }}</span>
-            </div>
-            <div class="metric compact">
-              <span class="metric-k">{{ $t('robot.remote') }}</span>
-              <span class="metric-v">{{ onOff(status.isInRemoteControl) }}</span>
-            </div>
-          </div>
-          <div class="metric program-metric">
-            <span class="metric-k">{{ $t('robot.loaded_program') }}</span>
-            <span class="metric-v program-name" :title="displayOrDash(status.loadedProgram)">
-              {{ displayOrDash(status.loadedProgram) }}
-            </span>
-          </div>
-        </aside>
+      <!-- 狀態放在最上方，不用先找左側欄 -->
+      <section class="status-strip">
+        <div class="metric" :class="modeTone">
+          <span class="metric-k">{{ $t('robot.robot_mode') }}</span>
+          <span class="metric-v">{{ formatMode(status.robotMode) }}</span>
+        </div>
+        <div class="metric">
+          <span class="metric-k">{{ $t('robot.safety_mode') }}</span>
+          <span class="metric-v">{{ displayOrDash(status.safetyMode) }}</span>
+        </div>
+        <div class="metric" :class="{ 'is-run': status.isProgramRunning }">
+          <span class="metric-k">{{ $t('robot.program_state') }}</span>
+          <span class="metric-v">{{ programStateShort }}</span>
+        </div>
+        <div class="metric compact">
+          <span class="metric-k">{{ $t('robot.running') }}</span>
+          <span class="metric-v" :class="{ 'is-run': status.isProgramRunning }">{{ onOff(status.isProgramRunning) }}</span>
+        </div>
+        <div class="metric compact">
+          <span class="metric-k">{{ $t('robot.remote') }}</span>
+          <span class="metric-v" :class="{ 'is-local': status.isInRemoteControl === false }">{{ onOff(status.isInRemoteControl) }}</span>
+        </div>
+        <div class="metric program-metric">
+          <span class="metric-k">{{ $t('robot.loaded_program') }}</span>
+          <span class="metric-v program-name" :title="displayOrDash(status.loadedProgram)">
+            {{ displayOrDash(status.loadedProgram) }}
+          </span>
+        </div>
+      </section>
 
-        <main class="control-board">
-          <section class="zone zone-program">
-            <div class="zone-head">
-              <span>{{ $t('robot.section_program') }}</span>
-            </div>
-            <div class="program-load">
-              <el-input
-                v-model="programFilename"
-                size="default"
-                clearable
-                :placeholder="$t('robot.program_filename_ph')"
-                :disabled="!canOperate"
-                @keyup.enter="LoadProgram"
-              />
-              <el-button type="primary" :disabled="!canOperate || !programFilename" @click="LoadProgram">
-                {{ $t('robot.load_program') }}
-              </el-button>
-            </div>
-            <div class="transport">
-              <button type="button" class="t-btn play" :disabled="!canOperate" @click="RunCommand('Play')">
-                <i class="bi bi-play-fill"></i><span>{{ $t('robot.play') }}</span>
-              </button>
-              <button type="button" class="t-btn pause" :disabled="!canOperate" @click="RunCommand('Pause')">
-                <i class="bi bi-pause-fill"></i><span>{{ $t('robot.pause') }}</span>
-              </button>
-              <button type="button" class="t-btn resume" :disabled="!canOperate" @click="RunCommand('Resume')">
-                <i class="bi bi-play-circle"></i><span>{{ $t('robot.resume') }}</span>
-              </button>
-              <button type="button" class="t-btn stop" :disabled="!canOperate" @click="RunCommand('Stop')">
-                <i class="bi bi-stop-fill"></i><span>{{ $t('robot.stop') }}</span>
-              </button>
-            </div>
-          </section>
-
-          <section class="zone zone-power">
-            <div class="zone-head">
-              <span>{{ $t('robot.section_power') }}</span>
-            </div>
-            <div class="power-grid">
-              <button type="button" class="p-btn ok" :disabled="!canOperate" @click="RunCommand('PowerOn')">
-                {{ $t('robot.power_on') }}
-              </button>
-              <button type="button" class="p-btn warn" :disabled="!canOperate" @click="RunCommand('PowerOff')">
-                {{ $t('robot.power_off') }}
-              </button>
-              <button type="button" class="p-btn info" :disabled="!canOperate" @click="RunCommand('BrakeRelease')">
-                {{ $t('robot.brake_release') }}
-              </button>
-              <button type="button" class="p-btn danger" :disabled="!canOperate" @click="ConfirmThen('Shutdown', $t('robot.shutdown_confirm'))">
-                {{ $t('robot.shutdown') }}
-              </button>
-            </div>
-            <div class="mode-seg">
-              <button
-                type="button"
-                class="mode-btn"
-                :class="{ active: isMode(ROBOT_MODE.POWER_OFF) }"
-                :disabled="!canOperate"
-                @click="SetMode(ROBOT_MODE.POWER_OFF)"
-              >OFF</button>
-              <button
-                type="button"
-                class="mode-btn"
-                :class="{ active: isMode(ROBOT_MODE.IDLE) }"
-                :disabled="!canOperate"
-                @click="SetMode(ROBOT_MODE.IDLE)"
-              >IDLE</button>
-              <button
-                type="button"
-                class="mode-btn"
-                :class="{ active: isMode(ROBOT_MODE.RUNNING) }"
-                :disabled="!canOperate"
-                @click="SetMode(ROBOT_MODE.RUNNING, true, false)"
-              >RUN</button>
-              <button
-                type="button"
-                class="mode-btn accent"
-                :disabled="!canOperate"
-                @click="SetMode(ROBOT_MODE.RUNNING, true, true)"
-              >RUN+Play</button>
-            </div>
-          </section>
-
-          <section class="zone zone-safety">
-            <div class="zone-head">
-              <span>{{ $t('robot.section_safety') }}</span>
-            </div>
-            <div class="safety-grid">
-              <button type="button" class="p-btn warn" :disabled="!canOperate" @click="RunCommand('UnlockProtectiveStop')">
-                {{ $t('robot.unlock_protective_stop') }}
-              </button>
-              <button type="button" class="p-btn danger" :disabled="!canOperate" @click="ConfirmThen('RestartSafety', $t('robot.restart_safety_confirm'))">
-                {{ $t('robot.restart_safety') }}
-              </button>
-              <button type="button" class="p-btn ghost" :disabled="!canOperate" @click="RunCommand('CloseSafetyPopup')">
-                {{ $t('robot.close_safety_popup') }}
-              </button>
-              <button type="button" class="p-btn ghost" :disabled="!canOperate" @click="RunCommand('ClosePopup')">
-                {{ $t('robot.close_popup') }}
-              </button>
-            </div>
-          </section>
-
-          <section class="zone zone-quick">
-            <div class="zone-head">
-              <span>{{ $t('robot.section_popup') }}</span>
-            </div>
-            <div class="quick-form">
-              <el-input
-                v-model="popupMessage"
-                size="default"
-                clearable
-                :placeholder="$t('robot.popup_message_ph')"
-                :disabled="!canOperate"
-                @keyup.enter="ShowPopup"
-              />
-              <el-button type="primary" plain :disabled="!canOperate || !popupMessage" @click="ShowPopup">
-                {{ $t('robot.show_popup') }}
-              </el-button>
-            </div>
-            <div class="quick-form">
-              <el-input
-                v-model="logMessage"
-                size="default"
-                clearable
-                :placeholder="$t('robot.log_message_ph')"
-                :disabled="!canOperate"
-                @keyup.enter="AddToLog"
-              />
-              <el-button plain :disabled="!canOperate || !logMessage" @click="AddToLog">
-                {{ $t('robot.add_to_log') }}
-              </el-button>
-            </div>
-          </section>
-        </main>
+      <div v-if="status.isInRemoteControl === false" class="remote-banner" role="status">
+        {{ $t('robot.not_remote') }}
       </div>
+
+      <main class="control-board">
+        <section class="zone zone-program">
+          <div class="zone-head">{{ $t('robot.section_program') }}</div>
+          <div class="program-load">
+            <el-select
+              v-model="programFilename"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              :placeholder="$t('robot.program_filename_ph')"
+              :disabled="!canOperate"
+              :loading="programListLoading"
+            >
+              <el-option v-for="name in programList" :key="name" :label="name" :value="name" />
+            </el-select>
+            <el-button :disabled="!canOperate" @click="FetchPrograms()">{{ $t('robot.fetch_programs') }}</el-button>
+            <el-button type="primary" :disabled="!canOperate || !programFilename" @click="LoadProgram">
+              {{ $t('robot.load_program') }}
+            </el-button>
+          </div>
+          <div class="transport">
+            <button type="button" class="t-btn play" :disabled="!canOperate" @click="RunCommand('Play')">
+              <i class="bi bi-play-fill"></i><span>{{ $t('robot.play') }}</span>
+            </button>
+            <button type="button" class="t-btn pause" :disabled="!canOperate" @click="RunCommand('Pause')">
+              <i class="bi bi-pause-fill"></i><span>{{ $t('robot.pause') }}</span>
+            </button>
+            <button type="button" class="t-btn resume" :disabled="!canOperate" @click="RunCommand('Resume')">
+              <i class="bi bi-play-circle"></i><span>{{ $t('robot.resume') }}</span>
+            </button>
+            <button type="button" class="t-btn stop" :disabled="!canOperate" @click="RunCommand('Stop')">
+              <i class="bi bi-stop-fill"></i><span>{{ $t('robot.stop') }}</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="zone zone-power">
+          <div class="zone-head">{{ $t('robot.section_power') }}</div>
+          <div class="power-grid">
+            <button type="button" class="p-btn ok" :disabled="!canOperate" @click="RunCommand('PowerOn')">
+              {{ $t('robot.power_on') }}
+            </button>
+            <button type="button" class="p-btn warn" :disabled="!canOperate" @click="RunCommand('PowerOff')">
+              {{ $t('robot.power_off') }}
+            </button>
+            <button type="button" class="p-btn info" :disabled="!canOperate" @click="RunCommand('BrakeRelease')">
+              {{ $t('robot.brake_release') }}
+            </button>
+            <button type="button" class="p-btn danger" :disabled="!canOperate" @click="ConfirmThen('Shutdown', $t('robot.shutdown_confirm'))">
+              {{ $t('robot.shutdown') }}
+            </button>
+          </div>
+          <div class="mode-seg">
+            <button type="button" class="mode-btn" :class="{ active: isMode(ROBOT_MODE.POWER_OFF) }"
+              :disabled="!canOperate" @click="SetMode(ROBOT_MODE.POWER_OFF)">{{ $t('robot.mode_off') }}</button>
+            <button type="button" class="mode-btn" :class="{ active: isMode(ROBOT_MODE.IDLE) }"
+              :disabled="!canOperate" @click="SetMode(ROBOT_MODE.IDLE)">{{ $t('robot.mode_idle') }}</button>
+            <button type="button" class="mode-btn" :class="{ active: isMode(ROBOT_MODE.RUNNING) }"
+              :disabled="!canOperate" @click="SetMode(ROBOT_MODE.RUNNING, true, false)">{{ $t('robot.mode_run') }}</button>
+            <button type="button" class="mode-btn accent" :disabled="!canOperate"
+              @click="SetMode(ROBOT_MODE.RUNNING, true, true)">{{ $t('robot.mode_run_play') }}</button>
+          </div>
+        </section>
+
+        <section class="zone zone-safety">
+          <div class="zone-head">{{ $t('robot.section_safety') }}</div>
+          <div class="safety-grid">
+            <button type="button" class="p-btn warn" :disabled="!canOperate" @click="RunCommand('UnlockProtectiveStop')">
+              {{ $t('robot.unlock_protective_stop') }}
+            </button>
+            <button type="button" class="p-btn danger" :disabled="!canOperate" @click="ConfirmThen('RestartSafety', $t('robot.restart_safety_confirm'))">
+              {{ $t('robot.restart_safety') }}
+            </button>
+            <button type="button" class="p-btn ghost" :disabled="!canOperate" @click="RunCommand('CloseSafetyPopup')">
+              {{ $t('robot.close_safety_popup') }}
+            </button>
+            <button type="button" class="p-btn ghost" :disabled="!canOperate" @click="RunCommand('ClosePopup')">
+              {{ $t('robot.close_popup') }}
+            </button>
+          </div>
+        </section>
+
+        <section class="zone zone-quick">
+          <div class="zone-head">{{ $t('robot.section_popup') }}</div>
+          <div class="quick-form">
+            <el-input v-model="popupMessage" clearable :placeholder="$t('robot.popup_message_ph')"
+              :disabled="!canOperate" @keyup.enter="ShowPopup" />
+            <el-button type="primary" plain :disabled="!canOperate || !popupMessage" @click="ShowPopup">
+              {{ $t('robot.show_popup') }}
+            </el-button>
+          </div>
+          <div class="quick-form">
+            <el-input v-model="logMessage" clearable :placeholder="$t('robot.log_message_ph')"
+              :disabled="!canOperate" @keyup.enter="AddToLog" />
+            <el-button plain :disabled="!canOperate || !logMessage" @click="AddToLog">
+              {{ $t('robot.add_to_log') }}
+            </el-button>
+          </div>
+        </section>
+      </main>
 
       <footer class="robot-foot" :class="lastMessage ? (lastSuccess ? 'ok' : 'fail') : ''">
         <span class="foot-msg">{{ lastMessage || $t('robot.ready') }}</span>
       </footer>
     </template>
 
-    <el-drawer
-      v-model="advancedOpen"
-      :title="$t('robot.section_ur')"
-      direction="rtl"
-      size="420px"
-      append-to-body
-      destroy-on-close
-      class="robot-advanced-drawer"
-      @opened="OnAdvancedOpened"
-    >
+    <el-drawer v-model="advancedOpen" :title="$t('robot.section_ur')" direction="rtl" :size="drawerSize"
+      append-to-body destroy-on-close class="robot-advanced-drawer" @opened="OnAdvancedOpened">
       <div class="adv-body">
         <div class="adv-block">
           <div class="adv-label">Dashboard</div>
@@ -262,25 +217,6 @@
         </div>
 
         <div class="adv-block">
-          <div class="adv-label-row">
-            <span class="adv-label">{{ $t('robot.programs') }}</span>
-            <el-button size="small" link type="primary" :disabled="!canOperate" @click="FetchPrograms">
-              {{ $t('robot.fetch_programs') }}
-            </el-button>
-          </div>
-          <div class="program-chips">
-            <button
-              v-for="name in programList"
-              :key="name"
-              type="button"
-              class="chip"
-              @click="PickProgram(name)"
-            >{{ name }}</button>
-            <span v-if="!programList.length" class="chip-empty">—</span>
-          </div>
-        </div>
-
-        <div class="adv-block">
           <div class="adv-label">{{ $t('robot.raw_request') }}</div>
           <div class="adv-row">
             <el-input v-model="rawQuery" clearable :placeholder="$t('robot.raw_query_ph')" :disabled="!canOperate" />
@@ -294,7 +230,7 @@
 </template>
 
 <script>
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessageBox } from 'element-plus'
 import { RobotAPI, ROBOT_MODE } from '@/api/RobotAPI'
 
 const ROBOT_MODE_LABELS = {
@@ -326,6 +262,7 @@ export default {
       hasRobot: false,
       controlType: '',
       programFilename: '',
+      programListLoading: false,
       popupMessage: '',
       logMessage: '',
       installationFilename: '',
@@ -336,6 +273,7 @@ export default {
       programList: [],
       lastMessage: '',
       lastSuccess: true,
+      viewportWidth: window.innerWidth,
       status: {
         robotMode: null,
         safetyMode: null,
@@ -374,6 +312,9 @@ export default {
       if (mode === ROBOT_MODE.POWER_OFF) return 'tone-off'
       return ''
     },
+    drawerSize() {
+      return this.viewportWidth < 520 ? '100%' : '420px'
+    },
   },
   watch: {
     autoRefresh() {
@@ -382,20 +323,25 @@ export default {
     active(isActive) {
       this.SyncAutoRefreshTimer()
       if (isActive) {
-        this.RefreshStatus({ silent: true })
+        this.RefreshStatus({ silent: true }).then(() => this.FetchPrograms({ silent: true }))
       }
     },
   },
   mounted() {
+    window.addEventListener('resize', this.OnViewportResize)
     if (this.active) {
-      this.RefreshStatus()
+      this.RefreshStatus().then(() => this.FetchPrograms({ silent: true }))
     }
     this.SyncAutoRefreshTimer()
   },
   beforeUnmount() {
+    window.removeEventListener('resize', this.OnViewportResize)
     this.StopAutoRefresh()
   },
   methods: {
+    OnViewportResize() {
+      this.viewportWidth = window.innerWidth
+    },
     SyncAutoRefreshTimer() {
       if (this.autoRefresh && this.active) {
         this.StartAutoRefresh()
@@ -436,11 +382,6 @@ export default {
     },
     OnAdvancedOpened() {
       this.RefreshUrExtra({ silent: true })
-    },
-    PickProgram(name) {
-      this.programFilename = name
-      this.advancedOpen = false
-      ElMessage.info(`${this.$t('robot.load_program')}: ${name}`)
     },
     async RefreshStatus({ silent = false } = {}) {
       try {
@@ -500,8 +441,6 @@ export default {
     NotifyResult(ok, message) {
       this.lastSuccess = ok
       this.lastMessage = message || (ok ? this.$t('robot.success') : this.$t('robot.failed'))
-      if (ok) ElMessage.success({ message: this.lastMessage, duration: 1800 })
-      else ElMessage.error({ message: this.lastMessage, duration: 2500 })
     },
     async RunCommand(apiName) {
       if (!RobotAPI[apiName]) return
@@ -636,17 +575,20 @@ export default {
         this.busy = false
       }
     },
-    async FetchPrograms() {
-      this.busy = true
+    async FetchPrograms({ silent = false } = {}) {
+      if (!this.hasRobot) return
+      this.programListLoading = true
+      if (!silent) this.busy = true
       try {
         const result = await RobotAPI.GetPrograms()
         const value = this.pickValue(result)
         this.programList = Array.isArray(value) ? value : []
-        this.NotifyResult(this.isSuccess(result), this.resultMessage(result) || this.$t('robot.success'))
+        if (!silent) this.NotifyResult(this.isSuccess(result), this.resultMessage(result) || this.$t('robot.success'))
       } catch (ex) {
-        this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
+        if (!silent) this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
       } finally {
-        this.busy = false
+        this.programListLoading = false
+        if (!silent) this.busy = false
       }
     },
     async SendRawRequest() {
@@ -671,22 +613,24 @@ export default {
   --rc-panel: #ffffff;
   --rc-line: #d8dee8;
   --rc-text: #212529;
-  --rc-muted: #6c757d;
+  --rc-muted: #5c6770;
   --rc-ok: #198754;
-  --rc-warn: #fd7e14;
+  --rc-warn: #c0560a;
   --rc-danger: #dc3545;
   --rc-info: #0d6efd;
 
+  /* 依本頁實際寬度排列，V3 右側狀態欄不會把內容擠成固定雙欄 */
+  container: robot / inline-size;
   height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: auto;
   color: var(--rc-text);
   background: var(--rc-bg);
   border: 1px solid var(--rc-line);
   border-radius: 10px;
-  padding: 8px;
+  padding: 10px;
   box-sizing: border-box;
 }
 
@@ -710,7 +654,7 @@ export default {
   }
 
   .empty-sub {
-    font-size: 12px;
+    font-size: 13px;
   }
 }
 
@@ -720,7 +664,6 @@ export default {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 36px;
   margin-bottom: 8px;
 }
 
@@ -745,8 +688,7 @@ export default {
 
 .bar-title {
   font-weight: 700;
-  font-size: 14px;
-  letter-spacing: 0.02em;
+  font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -765,58 +707,24 @@ export default {
   flex-shrink: 0;
 }
 
-.icon-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid var(--rc-line);
-  background: #fff;
-  color: var(--rc-text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-
-  &:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  &:hover:not(:disabled) {
-    border-color: var(--rc-info);
-    color: var(--rc-info);
-    background: #f0f6ff;
-  }
+.bar-action-text {
+  margin-left: 4px;
 }
 
-.robot-body {
-  flex: 1 1 auto;
-  min-height: 0;
+.status-strip {
+  flex: 0 0 auto;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  gap: 8px;
-  overflow: hidden;
-}
-
-.status-rail {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(140px, 1.4fr);
   gap: 6px;
-  overflow: hidden;
+  margin-bottom: 8px;
 }
 
 .metric {
   background: var(--rc-panel);
   border: 1px solid var(--rc-line);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 8px 10px;
-  min-height: 0;
-  box-shadow: 0 1px 2px rgba(33, 37, 41, 0.04);
-
-  &.compact {
-    flex: 1;
-  }
+  min-width: 0;
 
   &.tone-run {
     border-color: #86efac;
@@ -837,17 +745,16 @@ export default {
   .metric-v.is-run {
     color: var(--rc-ok);
   }
-}
 
-.metric-row {
-  display: flex;
-  gap: 6px;
+  .metric-v.is-local {
+    color: var(--rc-danger);
+  }
 }
 
 .metric-k {
   display: block;
   color: var(--rc-muted);
-  font-size: 11px;
+  font-size: 12px;
   margin-bottom: 2px;
 }
 
@@ -855,57 +762,56 @@ export default {
   display: block;
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
-.program-metric {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+.program-name {
+  font-size: 13px;
+}
 
-  .program-name {
-    white-space: normal;
-    word-break: break-all;
-    font-size: 13px;
-    line-height: 1.35;
-    overflow: auto;
-  }
+.remote-banner {
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .control-board {
-  min-width: 0;
-  min-height: 0;
+  flex: 1 0 auto;
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  grid-template-rows: 1.15fr 1fr;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
+  grid-template-areas:
+    "program power"
+    "safety quick";
   gap: 8px;
-  overflow: hidden;
+  align-items: stretch;
 }
 
 .zone {
   background: var(--rc-panel);
   border: 1px solid var(--rc-line);
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 10px;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow: hidden;
-  box-shadow: 0 1px 2px rgba(33, 37, 41, 0.04);
+  min-width: 0;
 }
 
+.zone-program { grid-area: program; }
+.zone-power { grid-area: power; }
+.zone-safety { grid-area: safety; }
+.zone-quick { grid-area: quick; }
+
 .zone-head {
-  flex: 0 0 auto;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--rc-muted);
 }
 
@@ -916,21 +822,26 @@ export default {
   gap: 6px;
   align-items: center;
 
+  .el-select,
   .el-input {
     flex: 1 1 auto;
     min-width: 0;
   }
+
+  .el-button {
+    flex: 0 0 auto;
+    min-height: 40px;
+  }
 }
 
 .transport {
-  flex: 1 1 auto;
-  min-height: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
 }
 
 .t-btn {
+  min-height: 64px;
   border: none;
   border-radius: 10px;
   color: #fff;
@@ -940,12 +851,12 @@ export default {
   justify-content: center;
   gap: 2px;
   font-weight: 700;
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
-  min-height: 0;
+  touch-action: manipulation;
 
   i {
-    font-size: 22px;
+    font-size: 24px;
     line-height: 1;
   }
 
@@ -955,33 +866,28 @@ export default {
   }
 
   &.play { background: #198754; }
-  &.pause { background: #fd7e14; }
+  &.pause { background: #c0560a; }
   &.resume { background: #0d6efd; }
   &.stop { background: #dc3545; }
-
-  &:hover:not(:disabled) {
-    filter: brightness(0.95);
-  }
 }
 
 .power-grid,
 .safety-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  flex: 1 1 auto;
-  min-height: 0;
+  gap: 8px;
 }
 
 .p-btn {
+  min-height: 44px;
   border: 1px solid transparent;
   border-radius: 9px;
   color: #fff;
   font-weight: 650;
-  font-size: 12px;
-  padding: 0 8px;
-  min-height: 36px;
+  font-size: 14px;
+  padding: 6px 8px;
   cursor: pointer;
+  touch-action: manipulation;
 
   &:disabled {
     opacity: 0.4;
@@ -989,7 +895,7 @@ export default {
   }
 
   &.ok { background: #198754; }
-  &.warn { background: #fd7e14; }
+  &.warn { background: #c0560a; }
   &.info { background: #0d6efd; }
   &.danger { background: #dc3545; }
   &.ghost {
@@ -997,23 +903,12 @@ export default {
     border-color: var(--rc-line);
     color: var(--rc-text);
   }
-
-  &:hover:not(:disabled) {
-    filter: brightness(0.95);
-  }
-
-  &.ghost:hover:not(:disabled) {
-    filter: none;
-    background: #f8f9fa;
-    border-color: #adb5bd;
-  }
 }
 
 .mode-seg {
-  flex: 0 0 auto;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
   background: #eef1f5;
   border: 1px solid var(--rc-line);
   border-radius: 10px;
@@ -1021,14 +916,15 @@ export default {
 }
 
 .mode-btn {
+  min-height: 40px;
   border: none;
   border-radius: 8px;
   background: transparent;
   color: var(--rc-muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
-  min-height: 30px;
   cursor: pointer;
+  touch-action: manipulation;
 
   &.active {
     background: #fff;
@@ -1044,36 +940,20 @@ export default {
     opacity: 0.4;
     cursor: not-allowed;
   }
-
-  &:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.85);
-    color: var(--rc-text);
-  }
-}
-
-.zone-quick {
-  .quick-form + .quick-form {
-    margin-top: 2px;
-  }
 }
 
 .robot-foot {
   flex: 0 0 auto;
-  margin-top: 6px;
-  min-height: 28px;
+  margin-top: 8px;
+  min-height: 32px;
   border-radius: 8px;
-  padding: 4px 10px;
+  padding: 6px 10px;
   background: #fff;
   border: 1px solid var(--rc-line);
-  display: flex;
-  align-items: center;
 
   .foot-msg {
-    font-size: 12px;
+    font-size: 13px;
     color: var(--rc-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   &.ok {
@@ -1103,19 +983,10 @@ export default {
   gap: 8px;
 }
 
-.adv-label,
-.adv-label-row {
+.adv-label {
   font-size: 12px;
   font-weight: 700;
   color: #64748b;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.adv-label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .adv-btns {
@@ -1126,43 +997,15 @@ export default {
 
 .adv-metrics {
   display: grid;
-  grid-template-columns: 1fr;
   gap: 6px;
   font-size: 13px;
 
   em {
     font-style: normal;
-    color: #94a3b8;
+    color: #64748b;
     display: inline-block;
     min-width: 120px;
   }
-}
-
-.program-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-height: 120px;
-  overflow: auto;
-}
-
-.chip {
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  cursor: pointer;
-
-  &:hover {
-    border-color: #3b82f6;
-    color: #1d4ed8;
-  }
-}
-
-.chip-empty {
-  color: #94a3b8;
-  font-size: 12px;
 }
 
 .raw-box {
@@ -1170,46 +1013,67 @@ export default {
   max-height: 160px;
   overflow: auto;
   background: #f8f9fa;
-  color: #212529;
   border: 1px solid var(--rc-line);
   border-radius: 8px;
   padding: 8px;
   font-size: 12px;
 }
 
-@media (max-width: 1100px) {
-  .robot-body {
-    grid-template-columns: 170px minmax(0, 1fr);
+@container robot (max-width: 920px) {
+  .status-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .control-board {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .t-btn span {
-    display: none;
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "program"
+      "power"
+      "safety"
+      "quick";
   }
 }
 
-@media (max-width: 860px) {
-  .robot-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .status-rail {
-    flex-direction: row;
+@container robot (max-width: 640px) {
+  .robot-bar {
     flex-wrap: wrap;
-    max-height: 96px;
   }
 
-  .metric {
-    flex: 1 1 30%;
+  .bar-action-text {
+    display: none;
   }
 
-  .program-metric {
-    flex: 1 1 100%;
-    max-height: 40px;
+  .status-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .program-load,
+  .quick-form {
+    flex-wrap: wrap;
+  }
+
+  .program-load .el-select,
+  .quick-form .el-input {
+    flex-basis: 100%;
+  }
+
+  .transport {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container robot (max-width: 420px) {
+  .power-grid,
+  .safety-grid,
+  .mode-seg {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
+
+<style lang="scss">
+/* 抽屜會掛到 body，寬度改由這裡限制，窄螢幕才不會超出畫面 */
+.robot-advanced-drawer {
+  max-width: 100vw;
 }
 </style>
