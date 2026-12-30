@@ -69,6 +69,8 @@ class SystemSettings {
             NavigationType: 'AUTONOMOUS',
             LoadPosition: 'default'
         };
+        /** 不放進 VDA 5050 state.errors 的車載警報碼 */
+        this.Vda5050UnreportedAlarmCodes = [3502, 3503, 3504, 3505, 3506, 10041];
         this.ModuleInfoTopicRevHandlePeriod = 0;
         this.ModuleInfoTopicRevQueueSize = 1;
         this.AGVsMessageEncoding = "UTF-8";

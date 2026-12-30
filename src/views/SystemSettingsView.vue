@@ -101,6 +101,19 @@
                   </el-form-item>
                 </template>
 
+                <template v-if="settings.Vda5050UnreportedAlarmCodes">
+                  <div class="text-start w-100 border-bottom mb-2">
+                    <b>{{ $t('settings.vda5050_report') }}</b>
+                  </div>
+                  <el-form-item :label="$t('settings.vda_unreported_alarms')">
+                    <el-select v-model="settings.Vda5050UnreportedAlarmCodes" @change="HandleParamChanged" multiple
+                      filterable>
+                      <el-option v-for="alarm in alarm_table" :key="alarm.Code" :label="`${alarm.Code} - ${alarm.CN}`"
+                        :value="alarm.Code"></el-option>
+                    </el-select>
+                  </el-form-item>
+                </template>
+
                 <div class="text-start w-100 border-bottom mb-2" v-if="settings.Robot">
                   <b>{{ $t('settings.robot') }}</b>
                 </div>

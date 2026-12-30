@@ -173,6 +173,8 @@
   "settings.vda_localization": "Localization",
   "settings.vda_navigation": "Navigation",
   "settings.vda_load_position": "Load position",
+  "settings.vda5050_report": "VDA 5050 reporting",
+  "settings.vda_unreported_alarms": "Alarms not reported",
   "fork_viz_side_view": "Side View",
   "fork_viz_vertical": "Vertical",
   "fork_viz_horizon": "Horizon",
