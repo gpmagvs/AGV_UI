@@ -49,48 +49,25 @@
           <span class="tip">?</span>
         </el-tooltip>
       </h4>
-      <div class="field">
-        <span>解析度（m/px）</span>
-        <el-input-number
-          :model-value="resolution"
-          :min="0.0001"
-          :step="0.01"
-          :precision="4"
-          controls-position="right"
-          class="full-width"
-          @update:model-value="(value) => $emit('update:resolution', value)"
-          @change="$emit('changed')"
-        />
-      </div>
-      <div class="field">
-        <span>原點（PNG 左下角對應的 SLAM 座標）</span>
-        <div v-for="axis in originAxes" :key="axis.prop" class="labeled-input">
-          <b>{{ axis.label }}</b>
-          <el-input-number
-            :model-value="$props[axis.prop]"
-            :step="axis.step"
-            :precision="axis.precision"
-            controls-position="right"
-            class="full-width"
-            @update:model-value="(value) => $emit(`update:${axis.prop}`, value)"
-            @change="$emit('changed')"
-          />
-          <small>{{ axis.unit }}</small>
-        </div>
-        <p class="hint">θ 以弧度輸入（同 map yaml），約 {{ originThetaDegText }}°。</p>
-      </div>
+      <dl class="map-summary-list">
+        <dt>解析度</dt>
+        <dd>{{ resolution }} m/px</dd>
+        <dt>原點 X, Y</dt>
+        <dd>{{ originX }}, {{ originY }} m</dd>
+        <dt>原點 θ</dt>
+        <dd>{{ originTheta }} rad（約 {{ originThetaDegText }}°）</dd>
+      </dl>
+      <p class="hint">原點是 PNG 左下角對應的 SLAM 座標。</p>
+      <el-button size="small" class="edit-calibration" @click="$emit('edit-calibration')">修改解析度與原點</el-button>
     </div>
   </div>
 </template>
 
 <script>
-const ORIGIN_AXES = [
-  { prop: 'originX', label: 'X', unit: 'm', step: 0.001, precision: 3 },
-  { prop: 'originY', label: 'Y', unit: 'm', step: 0.001, precision: 3 },
-  { prop: 'originTheta', label: 'θ', unit: 'rad', step: 0.01, precision: 4 }
-]
-
-/** MRMP 圖資的基本資料與 PNG↔SLAM 換算參數；數值由父層持有，修改時發 update:* 與 changed。 */
+/**
+ * MRMP 圖資的基本資料與 PNG↔SLAM 換算參數；數值由父層持有。
+ * 解析度與原點牽動站點換算，只在這裡顯示，由父層的對話框一次修改。
+ */
 export default {
   name: 'MrmpMapSettingsForm',
   props: {
@@ -107,18 +84,7 @@ export default {
     updateTime: { type: [Number, String], default: 0 },
     dirty: { type: Boolean, default: false }
   },
-  emits: [
-    'update:mapId',
-    'update:mapName',
-    'update:resolution',
-    'update:originX',
-    'update:originY',
-    'update:originTheta',
-    'changed'
-  ],
-  data() {
-    return { originAxes: ORIGIN_AXES }
-  },
+  emits: ['update:mapId', 'update:mapName', 'edit-calibration', 'changed'],
   computed: {
     mapExtentText() {
       const resolution = Number(this.resolution)
@@ -204,23 +170,8 @@ export default {
   }
 }
 
-.labeled-input {
-  display: grid;
-  grid-template-columns: 18px 1fr 28px;
-  align-items: center;
-  gap: 6px;
-  b {
-    font-size: 13px;
-    text-align: center;
-  }
-  small {
-    font-size: 11px;
-    color: var(--muted);
-  }
-}
-
-.full-width {
-  width: 100%;
+.edit-calibration {
+  margin-top: 8px;
 }
 
 .tip {

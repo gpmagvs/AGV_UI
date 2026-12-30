@@ -142,6 +142,22 @@
               <el-radio-button label="area">區域 {{ areas.length }}</el-radio-button>
             </el-radio-group>
 
+            <div v-if="outOfRangeItems.length" class="notice warn">
+              <i class="bi bi-exclamation-triangle"></i>
+              <div>
+                以下項目超出底圖範圍，請調整或刪除後再儲存：
+                <button
+                  v-for="item in outOfRangeItems"
+                  :key="`${item.kind}:${item.id}`"
+                  type="button"
+                  class="out-of-range-item"
+                  @click="selectOutOfRangeItem(item)"
+                >
+                  {{ item.kind === 'station' ? '站點' : '區域' }} {{ item.name || item.id }}
+                </button>
+              </div>
+            </div>
+
             <div v-if="selected" class="inspector">
               <div class="inspector-head">
                 <strong>{{ selected.kind === 'station' ? '站點' : '區域' }}・{{ selected.id }}</strong>
@@ -559,7 +575,7 @@
           </template>
           <MrmpMapSettingsForm v-bind="mapSettingsFormProps" v-on="mapSettingsFormListeners" />
           <div class="drawer-actions">
-            <span class="muted-line">規劃、AGV 位置與導航使用已儲存的圖資。</span>
+            <span class="muted-line">規劃與導航使用已儲存的圖資。</span>
             <el-button type="primary" :loading="saving" :disabled="!dirty && !!mapId" @click="saveAll">儲存圖資</el-button>
           </div>
         </el-tab-pane>
@@ -601,6 +617,16 @@
         </el-tab-pane>
       </el-tabs>
     </el-drawer>
+
+    <MrmpCalibrationDialog
+      v-model="calibrationDialogVisible"
+      :image="replacementImage"
+      :current="editorCalibration"
+      :current-size="{ width: imageWidth, height: imageHeight }"
+      :has-items="stations.length + areas.length > 0"
+      :can-keep-position="calibrationDefined"
+      @apply="applyCalibrationChange"
+    />
   </div>
 </template>
 
@@ -634,6 +660,8 @@ import MrmpPathAPI from '@/api/MrmpPathAPI.js'
 import MrmpPathOptionsForm from '@/components/MrmpMap/MrmpPathOptionsForm.vue'
 import MrmpMapSettingsForm from '@/components/MrmpMap/MrmpMapSettingsForm.vue'
 import MrmpVehicleControlCard from '@/components/MrmpMap/MrmpVehicleControlCard.vue'
+import MrmpCalibrationDialog from '@/components/MrmpMap/MrmpCalibrationDialog.vue'
+import { convertHeadingDeg, convertPixel } from '@/utils/mrmpCalibration.js'
 import bus from '@/event-bus'
 import { AGVStatusStore } from '@/store'
 import { getV3ReturnPath } from '@/utils/homeRoute'
@@ -713,7 +741,7 @@ const AREA_LABELS = {
 
 export default {
   name: 'MrmpMapEditorView',
-  components: { MrmpPathOptionsForm, MrmpMapSettingsForm, MrmpVehicleControlCard },
+  components: { MrmpPathOptionsForm, MrmpMapSettingsForm, MrmpVehicleControlCard, MrmpCalibrationDialog },
   data() {
     return {
       tools: TOOLS,
@@ -747,6 +775,14 @@ export default {
       hasImage: false,
       imageObjectUrl: null,
       pendingLocalFile: null,
+      /** 圖資本身有解析度與原點（不是頁面預設值），才能得知站點的實際位置。 */
+      calibrationDefined: false,
+      /** 底圖或解析度／原點已在畫面套用但尚未儲存；車上仍是舊圖，規劃結果不能疊在新圖上。 */
+      mapPreviewPending: false,
+      /** 套用過新底圖或新校正，儲存前要檢查站點與區域是否超出底圖。 */
+      rangeCheckRequired: false,
+      calibrationDialogVisible: false,
+      replacementImage: null,
       selected: null,
       cursorPixel: null,
       editId: '',
@@ -839,12 +875,40 @@ export default {
       return {
         'update:mapId': (value) => (this.mapId = value ?? ''),
         'update:mapName': (value) => (this.mapName = value ?? ''),
-        'update:resolution': (value) => (this.resolution = value),
-        'update:originX': (value) => (this.originX = value),
-        'update:originY': (value) => (this.originY = value),
-        'update:originTheta': (value) => (this.originTheta = value),
+        'edit-calibration': () => this.openCalibrationDialog(null),
         changed: () => this.markDirty()
       }
+    },
+    editorCalibration() {
+      return {
+        resolution: Number(this.resolution),
+        originX: Number(this.originX),
+        originY: Number(this.originY),
+        originTheta: Number(this.originTheta) || 0
+      }
+    },
+    /** 畫面顯示 AGV 用的校正：預覽未儲存的底圖或參數時用頁面上的值，方便儲存前核對位置。 */
+    displayCalibration() {
+      if (!this.mapPreviewPending) return this.slamCalibration
+      const { resolution, originX, originY, originTheta } = this.editorCalibration
+      return { resolution, originX, originY, originThetaRad: originTheta }
+    },
+    /** 換底圖或校正後落在底圖外的站點，以及完全在底圖外的區域。 */
+    outOfRangeItems() {
+      if (!this.rangeCheckRequired || !this.hasImage) return []
+      const width = this.imageWidth
+      const height = this.imageHeight
+      const stations = this.stations
+        .filter((s) => s.node_x < 0 || s.node_y < 0 || s.node_x >= width || s.node_y >= height)
+        .map((s) => ({ kind: 'station', id: s.id, name: s.name }))
+      const areas = this.areas
+        .filter((a) => {
+          const xs = a.nodes.map((n) => n[0])
+          const ys = a.nodes.map((n) => n[1])
+          return Math.max(...xs) <= 0 || Math.max(...ys) <= 0 || Math.min(...xs) >= width || Math.min(...ys) >= height
+        })
+        .map((a) => ({ kind: 'area', id: a.id, name: a.name }))
+      return [...stations, ...areas]
     },
     cursorPixelText() {
       const p = this.cursorPixel
@@ -927,9 +991,9 @@ export default {
       const locating = this.vehiclePosePng?.locatingError ? '・定位異常' : ''
       return `${position}・${this.fmt(this.pathStart.theta)}°${locating}`
     },
-    /** SignalR 推播的車輛 SLAM 位姿，以已儲存圖資的原點／解析度換算成 PNG 像素（同後端 SlamToPng）。 */
+    /** SignalR 推播的車輛 SLAM 位姿，以 displayCalibration 換算成 PNG 像素（同後端 SlamToPng）。 */
     vehiclePosePng() {
-      const calibration = this.slamCalibration
+      const calibration = this.displayCalibration
       const status = AGVStatusStore.state.AGVStatus
       const position = status?.Pose?.position
       const slamThetaDeg = Number(status?.Angle)
@@ -952,7 +1016,7 @@ export default {
       }
     },
     vehiclePoseText() {
-      if (!this.slamCalibration) return '未取得（圖資需設定解析度與原點並儲存）'
+      if (!this.displayCalibration) return '未取得（圖資需設定解析度與原點並儲存）'
       const pose = this.vehiclePosePng
       if (!pose) return '未取得（車輛未連線或無位姿資料）'
       const text = `(${this.fmt(pose.x)}, ${this.fmt(this.flipY(pose.y))}) px，朝向 ${this.fmt(pose.thetaDeg)}°`
@@ -1985,6 +2049,8 @@ export default {
         this.originY = Number(doc.origin[1])
         this.originTheta = doc.origin.length >= 3 ? Number(doc.origin[2]) : 0
       }
+      if (Number(doc.resolution) > 0 && hasOrigin) this.calibrationDefined = true
+      if (doc.image || Number(doc.resolution) > 0 || hasOrigin) this.mapPreviewPending = true
       if (stations) this.stations = stations
       if (areas) this.areas = areas
       if (doc.image) {
@@ -2006,6 +2072,7 @@ export default {
       this.refreshAreaFeatures()
       this.pathResult = null
       this.renderPathOverlay()
+      this.refreshCostmapLayer()
       this.markDirty()
       this.notify(`已匯入 ${file.name}，確認無誤後請按「儲存」。`, 'ok')
     },
@@ -2092,6 +2159,7 @@ export default {
         this.originX = origin.length >= 1 ? Number(origin[0]) : -61.175
         this.originY = origin.length >= 2 ? Number(origin[1]) : -65.395
         this.originTheta = origin.length >= 3 ? Number(origin[2]) : 0
+        this.calibrationDefined = data.map.resolution > 0 && origin.length >= 2
         this.stations = (data.map.station_info || []).map(this.normalizeStation)
         this.areas = (data.map.area_info || []).map(this.normalizeArea)
       } else {
@@ -2102,12 +2170,15 @@ export default {
         this.originX = -61.175
         this.originY = -65.395
         this.originTheta = 0
+        this.calibrationDefined = false
         this.stations = []
         this.areas = []
       }
 
       this.selected = null
       this.dirty = false
+      this.mapPreviewPending = false
+      this.rangeCheckRequired = false
       if (data.hasImage) {
         this.clearImageObject()
         await this.setBackgroundImage(MrmpMapAPI.ImageUrl())
@@ -2133,26 +2204,97 @@ export default {
       const file = evt.target.files?.[0]
       evt.target.value = ''
       if (!file) return
+      const url = URL.createObjectURL(file)
       try {
-        this.clearImageObject()
-        this.imageObjectUrl = URL.createObjectURL(file)
-        this.pendingLocalFile = file
-        await this.setBackgroundImage(this.imageObjectUrl)
-        this.refreshStationFeatures()
-        this.refreshAreaFeatures()
-        this.markDirty()
-        const result = await MrmpMapAPI.UploadImage(file)
-        if (!result?.ok) {
-          this.notify(result?.description || 'PNG 上傳失敗（仍可先編輯，記得儲存）', 'warning')
-        } else {
-          this.notify('底圖已載入，編輯後請按儲存。', 'ok')
-        }
-        this.pathResult = null
-        this.renderPathOverlay()
-        this.refreshCostmapLayer()
+        const img = await this.loadHtmlImage(url)
+        this.openCalibrationDialog({ file, name: file.name, width: img.naturalWidth, height: img.naturalHeight })
       } catch (e) {
         this.notify(e.message || 'PNG 讀取失敗', 'error')
+      } finally {
+        URL.revokeObjectURL(url)
       }
+    },
+    /** 更換底圖（image）或只改解析度／原點（null）。 */
+    openCalibrationDialog(image) {
+      if (this.navigationActive) {
+        this.notify('導航執行中，請先停止導航再修改底圖、解析度或原點。', 'warning')
+        return
+      }
+      this.replacementImage = image
+      this.calibrationDialogVisible = true
+    },
+    /**
+     * 一次套用新底圖與新的解析度／原點；keep 為 'slam' 時站點與區域維持 SLAM 位置，重算像素與朝向。
+     * 只改編輯器，按「儲存」才會寫入車上。
+     */
+    async applyCalibrationChange({ calibration, keep }) {
+      const image = this.replacementImage
+      if (image) {
+        const url = URL.createObjectURL(image.file)
+        try {
+          await this.setBackgroundImage(url)
+        } catch (e) {
+          URL.revokeObjectURL(url)
+          this.notify(e.message || 'PNG 讀取失敗', 'error')
+          return
+        }
+        this.clearImageObject()
+        this.imageObjectUrl = url
+        this.pendingLocalFile = image.file
+      }
+
+      const previous = this.editorCalibration
+      if (keep === 'slam' && this.calibrationDefined) {
+        for (const s of this.stations) {
+          const pixel = convertPixel(previous, calibration, s.node_x, s.node_y)
+          s.node_x = pixel.x
+          s.node_y = pixel.y
+          s.theta = convertHeadingDeg(previous, calibration, s.theta ?? 0)
+        }
+        for (const a of this.areas) {
+          a.nodes = a.nodes.map((n) => {
+            const pixel = convertPixel(previous, calibration, n[0], n[1])
+            return [pixel.x, pixel.y]
+          })
+        }
+      }
+      this.resolution = calibration.resolution
+      this.originX = calibration.originX
+      this.originY = calibration.originY
+      this.originTheta = calibration.originTheta
+      this.calibrationDefined = true
+      this.mapPreviewPending = true
+      this.rangeCheckRequired = true
+      this.calibrationDialogVisible = false
+      this.replacementImage = null
+
+      this.refreshStationFeatures()
+      this.refreshAreaFeatures()
+      if (this.selected) this.selectItem(this.selected.kind, this.selected.id)
+      this.resetPathPlan()
+      this.refreshCostmapLayer()
+      this.markDirty()
+      if (this.outOfRangeItems.length) {
+        this.selectSideTab('map')
+        this.notify(`有 ${this.outOfRangeItems.length} 個站點或區域超出底圖範圍，請處理後再儲存。`, 'warning')
+      } else {
+        this.notify('已套用到畫面，確認位置後請按「儲存」。', 'ok')
+      }
+    },
+    /** 底圖座標改變後，既有起點、停靠點與規劃結果的像素都不再適用。 */
+    resetPathPlan() {
+      clearTimeout(this.planTimer)
+      this.planSequence++
+      this.planning = false
+      this.planningLeg = 0
+      this.pathStart = null
+      this.pathStops = []
+      this.pathResult = null
+      this.renderPathOverlay()
+    },
+    selectOutOfRangeItem(item) {
+      this.listTab = item.kind
+      this.selectItem(item.kind, item.id)
     },
     async saveAll() {
       if (!this.mapId.trim()) {
@@ -2163,6 +2305,11 @@ export default {
       const peerError = this.validateStationRules(this.stations.map(this.normalizeStation))
       if (peerError) {
         this.notify(`無法儲存：${peerError}`, 'error')
+        return
+      }
+      if (this.outOfRangeItems.length) {
+        this.selectSideTab('map')
+        this.notify(`無法儲存：有 ${this.outOfRangeItems.length} 個站點或區域超出底圖範圍，請調整或刪除。`, 'error')
         return
       }
       this.saving = true
@@ -2188,7 +2335,13 @@ export default {
         this.updateTime = result.map?.update_time || payloadMap.update_time
         this.pendingLocalFile = null
         this.dirty = false
-        this.notify(result.description || '已儲存。', 'ok')
+        this.mapPreviewPending = false
+        this.rangeCheckRequired = false
+        if (result.backup_path) {
+          ElMessage.success({ message: `圖資已儲存；原圖資已備份至 ${result.backup_path}`, duration: 10000, showClose: true })
+        } else {
+          this.notify(result.description || '已儲存。', 'ok')
+        }
         this.refreshCostmapLayer()
         await this.loadPathSettings()
         this.renderVehicleOverlay()
@@ -2258,6 +2411,12 @@ export default {
     blockedByNavigation() {
       if (!this.navigationActive) return false
       this.notify('導航執行中，請先停止導航再修改路徑。', 'warning')
+      return true
+    },
+    /** 車上仍是舊底圖或舊校正時不能規劃：後端回傳的像素對不上畫面。 */
+    blockedByMapPreview(silent = false) {
+      if (!this.mapPreviewPending) return false
+      if (!silent) this.notify('底圖或解析度、原點尚未儲存，請先儲存再規劃路徑。', 'warning')
       return true
     },
     navLegStateLabel(state) {
@@ -2340,7 +2499,7 @@ export default {
       this.vehicleSource.clear()
       const pose = this.vehiclePosePng
       if (!pose) return
-      const resolution = this.slamCalibration.resolution
+      const resolution = this.displayCalibration.resolution
 
       const cmToPx = (cm) => Number(cm) / 100 / resolution
       const bodyLengthPx = cmToPx(this.effectiveVehicleLength)
@@ -2494,7 +2653,7 @@ export default {
     },
     /** 起點設為車輛目前位置；silent 時取不到位置不提示，改讓使用者點地圖設定起點。 */
     async useVehicleAsStart({ silent = false } = {}) {
-      if (this.blockedByNavigation()) return
+      if (this.blockedByNavigation() || this.blockedByMapPreview(silent)) return
       this.loadingVehiclePose = true
       try {
         const settings = await this.loadPathSettings()
@@ -2523,7 +2682,7 @@ export default {
       return this.stations.find((s) => s.id === feature.get('id')) || null
     },
     handlePathClick(evt) {
-      if (this.blockedByNavigation()) return
+      if (this.blockedByNavigation() || this.blockedByMapPreview()) return
       if (!this.hasImage) {
         this.notify('請先載入 PNG。', 'error')
         return
@@ -2658,7 +2817,7 @@ export default {
     },
     async runPlan() {
       clearTimeout(this.planTimer)
-      if (!this.pathStart || !this.pathStops.length || this.navigationActive) return
+      if (!this.pathStart || !this.pathStops.length || this.navigationActive || this.mapPreviewPending) return
       const sequence = ++this.planSequence
       const legCount = this.pathStops.length
       const legResults = []
@@ -2692,7 +2851,7 @@ export default {
         this.olMap.removeLayer(this.costmapLayer)
         this.costmapLayer = null
       }
-      if (!this.showCostmap || !this.hasImage) return
+      if (!this.showCostmap || !this.hasImage || this.mapPreviewPending) return
 
       const source = new ImageStatic({
         url: MrmpPathAPI.CostmapUrl({
@@ -3074,6 +3233,18 @@ export default {
     color: var(--warn);
     border: 1px solid #f5d9a8;
   }
+}
+
+.out-of-range-item {
+  display: block;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* ---------- 頂列 ---------- */

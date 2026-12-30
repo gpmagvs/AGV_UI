@@ -37,17 +37,6 @@ const MrmpMapAPI = {
       .catch((err) => err?.response?.data || { ok: false, description: '儲存失敗' })
   },
 
-  UploadImage(file) {
-    const form = new FormData()
-    form.append('file', file)
-    return axios_entity
-      .post('api/MrmpMap/image', form, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      })
-      .then((ret) => ret.data)
-      .catch((err) => err?.response?.data || { ok: false, description: '上傳失敗' })
-  },
-
   Reload() {
     return axios_entity
       .post('api/MrmpMap/reload')
