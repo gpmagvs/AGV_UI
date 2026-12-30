@@ -101,6 +101,19 @@
                   </el-form-item>
                 </template>
 
+                <div class="text-start w-100 border-bottom mb-2" v-if="settings.Robot">
+                  <b>{{ $t('settings.robot') }}</b>
+                </div>
+                <template v-if="settings.Robot">
+                  <el-form-item :label="$t('settings.robot_installed')">
+                    <el-switch @change="HandleParamChanged" v-model="settings.Robot.Installed"></el-switch>
+                  </el-form-item>
+                  <el-form-item :label="$t('settings.robot_ip')">
+                    <el-input size="small" @change="HandleParamChanged" v-model="settings.Robot.IP"
+                      :disabled="!settings.Robot.Installed"></el-input>
+                  </el-form-item>
+                </template>
+
                 <div class="text-start w-100 border-bottom mb-2">
                   <b>PC 帳號</b>
                 </div>
@@ -1077,6 +1090,7 @@ export default {
               this.MergeMissingManualControlDefaults();
               this.MergeMissingActionMusicDelayDefaults();
               this.MergeMissingVda5050CapabilityDefaults();
+              this.MergeMissingRobotDefaults();
               if (tabIndex != null && tabIndex !== '')
                 this.selected_tab = String(tabIndex);
               this.loading = false;
@@ -1366,6 +1380,7 @@ export default {
               this.MergeMissingManualControlDefaults();
               this.MergeMissingActionMusicDelayDefaults();
               this.MergeMissingVda5050CapabilityDefaults();
+              this.MergeMissingRobotDefaults();
             }
           }, 500);
           this.$swal.fire({
@@ -1392,6 +1407,17 @@ export default {
         return;
       }
       fork.HorizonArmConfigs = { ...defaults, ...fork.HorizonArmConfigs };
+    },
+    MergeMissingRobotDefaults() {
+      const defaults = new SystemSettings().Robot;
+      if (!this.settings || !defaults) {
+        return;
+      }
+      if (!this.settings.Robot) {
+        this.settings.Robot = { ...defaults };
+        return;
+      }
+      this.settings.Robot = { ...defaults, ...this.settings.Robot };
     },
     MergeMissingVda5050CapabilityDefaults() {
       const defaults = new SystemSettings().Vda5050Capability;

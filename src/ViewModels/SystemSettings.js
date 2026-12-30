@@ -25,6 +25,10 @@ class SystemSettings {
             userName: "gpm",
             userPassword: "12345678",
         };
+        this.Robot = {
+            Installed: false,
+            IP: "",
+        };
         this.ActiveTrafficControl = false;
         this.EQHandshakeBypass = false;
         this.CST_READER_TRIGGER = false;

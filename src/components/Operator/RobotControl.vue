@@ -1,18 +1,27 @@
 <template>
-  <div class="robot-control" v-loading="busy">
+  <div class="robot-control" v-loading="busy" :element-loading-text="busyText">
     <div v-if="!hasRobot" class="robot-empty">
-      <i class="bi bi-robot"></i>
+      <div class="empty-icon"><i class="bi bi-robot"></i></div>
       <div class="empty-title">{{ $t('robot.no_robot') }}</div>
       <div v-if="controlType" class="empty-sub">{{ $t('robot.control_type') }}: {{ controlType }}</div>
-      <el-button @click="RefreshStatus">{{ $t('robot.refresh') }}</el-button>
+      <el-button type="primary" @click="RefreshStatus">{{ $t('robot.refresh') }}</el-button>
     </div>
 
     <template v-else>
       <header class="robot-bar">
         <div class="bar-identity">
-          <span class="live-dot" :class="{ on: hasRobot }"></span>
-          <span class="bar-title">{{ status.robotModel || controlType || 'Robot' }}</span>
-          <span v-if="status.serialNumber" class="bar-sn">{{ status.serialNumber }}</span>
+          <div class="identity-mark" :class="identityTone">
+            <i class="bi bi-robot"></i>
+          </div>
+          <div class="identity-copy">
+            <div class="bar-title">{{ status.robotModel || controlType || 'Robot' }}</div>
+            <div class="bar-meta">
+              <span v-if="status.serialNumber">SN {{ status.serialNumber }}</span>
+              <span>{{ formatMode(status.robotMode) }}</span>
+              <span v-if="status.isInRemoteControl === true">{{ $t('robot.remote_on') }}</span>
+              <span v-else-if="status.isInRemoteControl === false" class="is-warn">{{ $t('robot.remote_off') }}</span>
+            </div>
+          </div>
         </div>
         <div class="bar-actions">
           <el-switch v-model="autoRefresh" :active-text="$t('robot.auto_refresh')" />
@@ -27,43 +36,95 @@
         </div>
       </header>
 
-      <!-- 狀態放在最上方，不用先找左側欄 -->
-      <section class="status-strip">
-        <div class="metric" :class="modeTone">
-          <span class="metric-k">{{ $t('robot.robot_mode') }}</span>
-          <span class="metric-v">{{ formatMode(status.robotMode) }}</span>
-        </div>
-        <div class="metric">
-          <span class="metric-k">{{ $t('robot.safety_mode') }}</span>
-          <span class="metric-v">{{ displayOrDash(status.safetyMode) }}</span>
-        </div>
-        <div class="metric" :class="{ 'is-run': status.isProgramRunning }">
-          <span class="metric-k">{{ $t('robot.program_state') }}</span>
-          <span class="metric-v">{{ programStateShort }}</span>
-        </div>
-        <div class="metric compact">
-          <span class="metric-k">{{ $t('robot.running') }}</span>
-          <span class="metric-v" :class="{ 'is-run': status.isProgramRunning }">{{ onOff(status.isProgramRunning) }}</span>
-        </div>
-        <div class="metric compact">
-          <span class="metric-k">{{ $t('robot.remote') }}</span>
-          <span class="metric-v" :class="{ 'is-local': status.isInRemoteControl === false }">{{ onOff(status.isInRemoteControl) }}</span>
-        </div>
-        <div class="metric program-metric">
-          <span class="metric-k">{{ $t('robot.loaded_program') }}</span>
-          <span class="metric-v program-name" :title="displayOrDash(status.loadedProgram)">
-            {{ displayOrDash(status.loadedProgram) }}
-          </span>
-        </div>
+      <section class="status-board">
+        <article v-if="hasCabinetPowerControl" class="status-card" :class="cabinetPowerTone">
+          <span class="status-k">{{ $t('robot.cabinet_power_label') }}</span>
+          <strong class="status-v">{{ cabinetPowerText }}</strong>
+        </article>
+        <article v-if="robotSafeStopOutput" class="status-card" :class="cabinetSafeTone">
+          <span class="status-k">{{ $t('robot.cabinet_safe_label') }}</span>
+          <strong class="status-v">{{ cabinetSafeText }}</strong>
+        </article>
+        <article class="status-card" :class="modeTone">
+          <span class="status-k">{{ $t('robot.robot_mode') }}</span>
+          <strong class="status-v">{{ formatMode(status.robotMode) }}</strong>
+        </article>
+        <article class="status-card">
+          <span class="status-k">{{ $t('robot.safety_mode') }}</span>
+          <strong class="status-v">{{ displayOrDash(status.safetyMode) }}</strong>
+        </article>
+        <article class="status-card" :class="{ 'is-run': status.isProgramRunning }">
+          <span class="status-k">{{ $t('robot.program_state') }}</span>
+          <strong class="status-v">{{ programStateShort }}</strong>
+        </article>
+        <article class="status-card status-program">
+          <span class="status-k">{{ $t('robot.loaded_program') }}</span>
+          <strong class="status-v" :title="displayOrDash(status.loadedProgram)">{{ displayOrDash(status.loadedProgram) }}</strong>
+        </article>
       </section>
 
-      <div v-if="status.isInRemoteControl === false" class="remote-banner" role="status">
+      <div v-if="status.isInRemoteControl === false" class="notice notice-warn" role="status">
         {{ $t('robot.not_remote') }}
       </div>
+      <div v-else-if="showCabinetNeedPower" class="notice notice-info" role="status">
+        {{ $t('robot.cabinet_need_power') }}
+      </div>
 
-      <main class="control-board">
-        <section class="zone zone-program">
-          <div class="zone-head">{{ $t('robot.section_program') }}</div>
+      <main class="control-board" :class="{ 'no-cabinet': !hasCabinetControl }">
+        <section v-if="hasCabinetControl" class="panel panel-cabinet">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">{{ $t('robot.section_vehicle') }}</div>
+            </div>
+          </div>
+
+          <div v-if="hasCabinetPowerControl" class="action-block">
+            <div class="action-head">
+              <span>{{ $t('robot.cabinet_power_label') }}</span>
+              <em :class="cabinetPowerTone">{{ cabinetPowerText }}</em>
+            </div>
+            <div class="pair-actions">
+              <button type="button" class="action-btn primary" :disabled="!canStartCabinetPower"
+                @click="ConfirmCabinet('CabinetPowerOn', $t('robot.cabinet_power_on_confirm'))">
+                <i class="bi bi-lightning-charge-fill"></i>
+                {{ $t('robot.cabinet_power_on') }}
+              </button>
+              <button type="button" class="action-btn danger" :disabled="!canStopCabinetPower"
+                @click="ConfirmCabinet('CabinetPowerOff', $t('robot.cabinet_power_off_confirm'))">
+                <i class="bi bi-power"></i>
+                {{ $t('robot.cabinet_power_off') }}
+              </button>
+            </div>
+          </div>
+
+          <div v-if="robotSafeStopOutput" class="action-block">
+            <div class="action-head">
+              <span>{{ $t('robot.cabinet_safe_label') }}</span>
+              <em :class="cabinetSafeTone">{{ cabinetSafeText }}</em>
+            </div>
+            <div class="pair-actions">
+              <button type="button" class="action-btn warn" :disabled="!canUseCabinet || isRobotSafeStopped"
+                @click="SetSafeStop(false)">
+                <i class="bi bi-shield-lock-fill"></i>
+                {{ $t('robot.safe_stop') }}
+              </button>
+              <button type="button" class="action-btn secondary" :disabled="!canUseCabinet || isRobotSafeAllowed"
+                @click="ConfirmSafeAllow">
+                <i class="bi bi-unlock-fill"></i>
+                {{ $t('robot.safe_allow') }}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel panel-program">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">{{ $t('robot.section_program') }}</div>
+              <div class="panel-sub">{{ displayOrDash(status.loadedProgram) }}</div>
+            </div>
+            <span class="program-chip" :class="{ running: status.isProgramRunning }">{{ programStateShort }}</span>
+          </div>
           <div class="program-load">
             <el-select
               v-model="programFilename"
@@ -83,34 +144,43 @@
             </el-button>
           </div>
           <div class="transport">
-            <button type="button" class="t-btn play" :disabled="!canOperate" @click="RunCommand('Play')">
+            <button type="button" class="transport-btn play" :disabled="!canOperate" @click="RunCommand('Play')">
               <i class="bi bi-play-fill"></i><span>{{ $t('robot.play') }}</span>
             </button>
-            <button type="button" class="t-btn pause" :disabled="!canOperate" @click="RunCommand('Pause')">
+            <button type="button" class="transport-btn pause" :disabled="!canOperate" @click="RunCommand('Pause')">
               <i class="bi bi-pause-fill"></i><span>{{ $t('robot.pause') }}</span>
             </button>
-            <button type="button" class="t-btn resume" :disabled="!canOperate" @click="RunCommand('Resume')">
-              <i class="bi bi-play-circle"></i><span>{{ $t('robot.resume') }}</span>
+            <button type="button" class="transport-btn resume" :disabled="!canOperate" @click="RunCommand('Resume')">
+              <i class="bi bi-skip-forward-fill"></i><span>{{ $t('robot.resume') }}</span>
             </button>
-            <button type="button" class="t-btn stop" :disabled="!canOperate" @click="RunCommand('Stop')">
+            <button type="button" class="transport-btn stop" :disabled="!canOperate" @click="RunCommand('Stop')">
               <i class="bi bi-stop-fill"></i><span>{{ $t('robot.stop') }}</span>
             </button>
           </div>
         </section>
 
-        <section class="zone zone-power">
-          <div class="zone-head">{{ $t('robot.section_power') }}</div>
-          <div class="power-grid">
-            <button type="button" class="p-btn ok" :disabled="!canOperate" @click="RunCommand('PowerOn')">
+        <section class="panel panel-ur">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">{{ $t('robot.section_ur_ctrl') }}</div>
+            </div>
+          </div>
+          <div class="pair-actions">
+            <button type="button" class="action-btn secondary" :disabled="!canOperate || isDashboardPowered"
+              @click="RunCommand('PowerOn')">
               {{ $t('robot.power_on') }}
             </button>
-            <button type="button" class="p-btn warn" :disabled="!canOperate" @click="RunCommand('PowerOff')">
+            <button type="button" class="action-btn secondary" :disabled="!canOperate || isDashboardPowerOff"
+              @click="RunCommand('PowerOff')">
               {{ $t('robot.power_off') }}
             </button>
-            <button type="button" class="p-btn info" :disabled="!canOperate" @click="RunCommand('BrakeRelease')">
+          </div>
+          <div class="pair-actions">
+            <button type="button" class="action-btn secondary" :disabled="!canOperate" @click="RunCommand('BrakeRelease')">
               {{ $t('robot.brake_release') }}
             </button>
-            <button type="button" class="p-btn danger" :disabled="!canOperate" @click="ConfirmThen('Shutdown', $t('robot.shutdown_confirm'))">
+            <button type="button" class="action-btn danger-outline" :disabled="!canOperate"
+              @click="ConfirmThen('Shutdown', $t('robot.shutdown_confirm'))">
               {{ $t('robot.shutdown') }}
             </button>
           </div>
@@ -126,39 +196,29 @@
           </div>
         </section>
 
-        <section class="zone zone-safety">
-          <div class="zone-head">{{ $t('robot.section_safety') }}</div>
-          <div class="safety-grid">
-            <button type="button" class="p-btn warn" :disabled="!canOperate" @click="RunCommand('UnlockProtectiveStop')">
+        <section class="panel panel-safety">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">{{ $t('robot.section_safety') }}</div>
+              <div class="panel-sub">{{ displayOrDash(status.safetyMode) }}</div>
+            </div>
+          </div>
+          <div class="pair-actions">
+            <button type="button" class="action-btn warn" :disabled="!canOperate" @click="RunCommand('UnlockProtectiveStop')">
               {{ $t('robot.unlock_protective_stop') }}
             </button>
-            <button type="button" class="p-btn danger" :disabled="!canOperate" @click="ConfirmThen('RestartSafety', $t('robot.restart_safety_confirm'))">
+            <button type="button" class="action-btn danger" :disabled="!canOperate"
+              @click="ConfirmThen('RestartSafety', $t('robot.restart_safety_confirm'))">
               {{ $t('robot.restart_safety') }}
             </button>
-            <button type="button" class="p-btn ghost" :disabled="!canOperate" @click="RunCommand('CloseSafetyPopup')">
+          </div>
+          <div class="pair-actions">
+            <button type="button" class="action-btn ghost" :disabled="!canOperate" @click="RunCommand('CloseSafetyPopup')">
               {{ $t('robot.close_safety_popup') }}
             </button>
-            <button type="button" class="p-btn ghost" :disabled="!canOperate" @click="RunCommand('ClosePopup')">
+            <button type="button" class="action-btn ghost" :disabled="!canOperate" @click="RunCommand('ClosePopup')">
               {{ $t('robot.close_popup') }}
             </button>
-          </div>
-        </section>
-
-        <section class="zone zone-quick">
-          <div class="zone-head">{{ $t('robot.section_popup') }}</div>
-          <div class="quick-form">
-            <el-input v-model="popupMessage" clearable :placeholder="$t('robot.popup_message_ph')"
-              :disabled="!canOperate" @keyup.enter="ShowPopup" />
-            <el-button type="primary" plain :disabled="!canOperate || !popupMessage" @click="ShowPopup">
-              {{ $t('robot.show_popup') }}
-            </el-button>
-          </div>
-          <div class="quick-form">
-            <el-input v-model="logMessage" clearable :placeholder="$t('robot.log_message_ph')"
-              :disabled="!canOperate" @keyup.enter="AddToLog" />
-            <el-button plain :disabled="!canOperate || !logMessage" @click="AddToLog">
-              {{ $t('robot.add_to_log') }}
-            </el-button>
           </div>
         </section>
       </main>
@@ -186,6 +246,24 @@
           <div><em>{{ $t('robot.safety_status') }}</em>{{ displayOrDash(urStatus.safetyStatus) }}</div>
           <div><em>{{ $t('robot.polyscope') }}</em>{{ displayOrDash(urStatus.polyScopeVersion) }}</div>
           <div><em>{{ $t('robot.program_saved') }}</em>{{ onOff(urStatus.isProgramSaved) }}</div>
+        </div>
+
+        <div class="adv-block">
+          <div class="adv-label">{{ $t('robot.section_popup') }}</div>
+          <div class="adv-row">
+            <el-input v-model="popupMessage" clearable :placeholder="$t('robot.popup_message_ph')"
+              :disabled="!canOperate" @keyup.enter="ShowPopup" />
+            <el-button type="primary" :disabled="!canOperate || !popupMessage" @click="ShowPopup">
+              {{ $t('robot.show_popup') }}
+            </el-button>
+          </div>
+          <div class="adv-row">
+            <el-input v-model="logMessage" clearable :placeholder="$t('robot.log_message_ph')"
+              :disabled="!canOperate" @keyup.enter="AddToLog" />
+            <el-button :disabled="!canOperate || !logMessage" @click="AddToLog">
+              {{ $t('robot.add_to_log') }}
+            </el-button>
+          </div>
         </div>
 
         <div class="adv-block">
@@ -232,12 +310,7 @@
 <script>
 import { ElMessageBox } from 'element-plus'
 import { RobotAPI, ROBOT_MODE } from '@/api/RobotAPI'
-
-const ROBOT_MODE_LABELS = {
-  3: 'POWER_OFF',
-  5: 'IDLE',
-  7: 'RUNNING',
-}
+import { DIOStore } from '@/store'
 
 export default {
   name: 'RobotControl',
@@ -256,11 +329,15 @@ export default {
     return {
       ROBOT_MODE,
       busy: false,
+      busyText: '',
       autoRefresh: false,
       refreshTimer: null,
       advancedOpen: false,
       hasRobot: false,
       controlType: '',
+      cabinetPowerKnown: false,
+      cabinetPowered: false,
+      cabinetPowerTimer: null,
       programFilename: '',
       programListLoading: false,
       popupMessage: '',
@@ -297,6 +374,70 @@ export default {
     canOperate() {
       return this.enabled && this.hasRobot && !this.busy
     },
+    canUseCabinet() {
+      return this.enabled && !this.busy
+    },
+    canStartCabinetPower() {
+      return this.canUseCabinet && this.cabinetPowerKnown && !this.cabinetPowered
+    },
+    canStopCabinetPower() {
+      return this.canUseCabinet && this.cabinetPowerKnown && this.cabinetPowered
+    },
+    dioOutputs() {
+      return DIOStore.getters.DIOStates?.Outputs || []
+    },
+    robotPowerOnOutput() {
+      return this.dioOutputs.find((output) => output.Name === 'Robot_Power_On') || null
+    },
+    robotPowerOffOutput() {
+      return this.dioOutputs.find((output) => output.Name === 'Robot_Power_Off') || null
+    },
+    robotSafeStopOutput() {
+      return this.dioOutputs.find((output) => output.Name === 'Robot_Safe_Stop') || null
+    },
+    hasCabinetPowerControl() {
+      return !!(this.robotPowerOnOutput || this.robotPowerOffOutput)
+    },
+    hasCabinetControl() {
+      return !!(this.hasCabinetPowerControl || this.robotSafeStopOutput)
+    },
+    isDashboardPowerOff() {
+      return this.status.robotMode !== null && this.status.robotMode !== '' && Number(this.status.robotMode) === ROBOT_MODE.POWER_OFF
+    },
+    isDashboardPowered() {
+      const mode = Number(this.status.robotMode)
+      return Number.isFinite(mode) && this.status.robotMode !== null && this.status.robotMode !== '' && mode !== ROBOT_MODE.POWER_OFF
+    },
+    cabinetPowerText() {
+      if (!this.cabinetPowerKnown) return this.$t('robot.cabinet_power_unknown')
+      return this.cabinetPowered ? this.$t('robot.cabinet_power_on_state') : this.$t('robot.cabinet_power_off_state')
+    },
+    cabinetPowerTone() {
+      if (!this.cabinetPowerKnown) return 'is-unknown'
+      return this.cabinetPowered ? 'is-on' : 'is-off'
+    },
+    cabinetSafeText() {
+      if (!this.robotSafeStopOutput) return this.$t('robot.signal_undefined')
+      return this.isRobotSafeAllowed ? this.$t('robot.cabinet_safe_allowed') : this.$t('robot.cabinet_safe_stopped')
+    },
+    cabinetSafeTone() {
+      return this.isRobotSafeAllowed ? 'is-on' : 'is-off'
+    },
+    showCabinetNeedPower() {
+      return this.hasCabinetPowerControl && this.cabinetPowerKnown && !this.cabinetPowered
+    },
+    identityTone() {
+      if (this.hasCabinetPowerControl && this.cabinetPowerKnown) {
+        return this.cabinetPowered ? 'is-on' : 'is-off'
+      }
+      return this.isDashboardPowered ? 'is-on' : ''
+    },
+    isRobotSafeAllowed() {
+      return this.robotSafeStopOutput?.State === true
+    },
+    isRobotSafeStopped() {
+      return this.robotSafeStopOutput != null && this.robotSafeStopOutput.State !== true
+    },
     programStateShort() {
       const state = this.status.programState
       if (!state) return '—'
@@ -307,9 +448,9 @@ export default {
     },
     modeTone() {
       const mode = Number(this.status.robotMode)
-      if (mode === ROBOT_MODE.RUNNING) return 'tone-run'
-      if (mode === ROBOT_MODE.IDLE) return 'tone-idle'
-      if (mode === ROBOT_MODE.POWER_OFF) return 'tone-off'
+      if (mode === ROBOT_MODE.RUNNING) return 'is-run'
+      if (mode === ROBOT_MODE.IDLE) return 'is-idle'
+      if (mode === ROBOT_MODE.POWER_OFF) return 'is-off'
       return ''
     },
     drawerSize() {
@@ -324,6 +465,9 @@ export default {
       this.SyncAutoRefreshTimer()
       if (isActive) {
         this.RefreshStatus({ silent: true }).then(() => this.FetchPrograms({ silent: true }))
+        this.StartCabinetPowerPolling()
+      } else {
+        this.StopCabinetPowerPolling()
       }
     },
   },
@@ -331,12 +475,14 @@ export default {
     window.addEventListener('resize', this.OnViewportResize)
     if (this.active) {
       this.RefreshStatus().then(() => this.FetchPrograms({ silent: true }))
+      this.StartCabinetPowerPolling()
     }
     this.SyncAutoRefreshTimer()
   },
   beforeUnmount() {
     window.removeEventListener('resize', this.OnViewportResize)
     this.StopAutoRefresh()
+    this.StopCabinetPowerPolling()
   },
   methods: {
     OnViewportResize() {
@@ -359,7 +505,11 @@ export default {
     },
     formatMode(mode) {
       if (mode === null || mode === undefined || mode === '') return '—'
-      return ROBOT_MODE_LABELS[mode] || String(mode)
+      const value = Number(mode)
+      if (value === ROBOT_MODE.POWER_OFF) return this.$t('robot.mode_off')
+      if (value === ROBOT_MODE.IDLE) return this.$t('robot.mode_idle')
+      if (value === ROBOT_MODE.RUNNING) return this.$t('robot.mode_run')
+      return String(mode)
     },
     isMode(mode) {
       return Number(this.status.robotMode) === mode
@@ -389,6 +539,7 @@ export default {
         const hasInfo = await RobotAPI.HasRobot()
         this.hasRobot = !!(hasInfo?.hasRobot ?? hasInfo?.HasRobot)
         this.controlType = hasInfo?.controlType || hasInfo?.ControlType || ''
+        this.ApplyCabinetPower(hasInfo)
         if (!this.hasRobot) return
 
         const [
@@ -452,6 +603,78 @@ export default {
         await this.RefreshStatus({ silent: true })
       } catch (ex) {
         this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
+      } finally {
+        this.busy = false
+      }
+    },
+    ApplyCabinetPower(info) {
+      this.cabinetPowerKnown = !!(info?.robotPowerKnown ?? info?.RobotPowerKnown)
+      this.cabinetPowered = !!(info?.robotPowered ?? info?.RobotPowered)
+    },
+    StartCabinetPowerPolling() {
+      this.StopCabinetPowerPolling()
+      this.cabinetPowerTimer = setInterval(() => {
+        if (!this.active) return
+        this.RefreshCabinetPower()
+      }, 2000)
+    },
+    StopCabinetPowerPolling() {
+      if (!this.cabinetPowerTimer) return
+      clearInterval(this.cabinetPowerTimer)
+      this.cabinetPowerTimer = null
+    },
+    async RefreshCabinetPower() {
+      try {
+        const info = await RobotAPI.HasRobot()
+        this.ApplyCabinetPower(info)
+      } catch {
+        this.cabinetPowerKnown = false
+        this.cabinetPowered = false
+      }
+    },
+    async ConfirmCabinet(apiName, confirmText) {
+      try {
+        await ElMessageBox.confirm(confirmText, this.$t('robot.confirm_title'), {
+          type: 'warning',
+          confirmButtonText: 'OK',
+          cancelButtonText: this.$t('fork_ctl_cancel'),
+        })
+        this.busyText = apiName === 'CabinetPowerOn'
+          ? this.$t('robot.cabinet_power_on_waiting')
+          : this.$t('robot.cabinet_power_off_waiting')
+        await this.RunCabinetCommand(() => RobotAPI[apiName]())
+      } catch {
+        // cancelled
+      } finally {
+        this.busyText = ''
+      }
+    },
+    async ConfirmSafeAllow() {
+      try {
+        await ElMessageBox.confirm(this.$t('robot.safe_allow_confirm'), this.$t('robot.confirm_title'), {
+          type: 'warning',
+          confirmButtonText: 'OK',
+          cancelButtonText: this.$t('fork_ctl_cancel'),
+        })
+        await this.SetSafeStop(true)
+      } catch {
+        // cancelled
+      }
+    },
+    async SetSafeStop(allowMove) {
+      await this.RunCabinetCommand(() => RobotAPI.SafeStop(allowMove))
+    },
+    async RunCabinetCommand(request) {
+      this.busy = true
+      try {
+        const result = await request()
+        const ok = this.isSuccess(result)
+        this.NotifyResult(ok, this.resultMessage(result) || (ok ? this.$t('robot.success') : this.$t('robot.failed')))
+        await this.RefreshCabinetPower()
+        await this.RefreshStatus({ silent: true })
+      } catch (ex) {
+        this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
+        await this.RefreshCabinetPower()
       } finally {
         this.busy = false
       }
@@ -609,17 +832,16 @@ export default {
 
 <style scoped lang="scss">
 .robot-control {
-  --rc-bg: #f5f7fa;
+  --rc-bg: #eef2f6;
   --rc-panel: #ffffff;
-  --rc-line: #d8dee8;
-  --rc-text: #212529;
-  --rc-muted: #5c6770;
-  --rc-ok: #198754;
-  --rc-warn: #c0560a;
-  --rc-danger: #dc3545;
-  --rc-info: #0d6efd;
+  --rc-line: #d7dee8;
+  --rc-text: #1f2933;
+  --rc-muted: #667085;
+  --rc-ok: #157347;
+  --rc-warn: #b45309;
+  --rc-danger: #c2414b;
+  --rc-info: #1d4ed8;
 
-  /* 依本頁實際寬度排列，V3 右側狀態欄不會把內容擠成固定雙欄 */
   container: robot / inline-size;
   height: 100%;
   min-height: 0;
@@ -629,9 +851,10 @@ export default {
   color: var(--rc-text);
   background: var(--rc-bg);
   border: 1px solid var(--rc-line);
-  border-radius: 10px;
-  padding: 10px;
+  border-radius: 14px;
+  padding: 14px;
   box-sizing: border-box;
+  gap: 12px;
 }
 
 .robot-empty {
@@ -640,17 +863,24 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   color: var(--rc-muted);
 
-  i {
-    font-size: 42px;
-    opacity: 0.7;
+  .empty-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 18px;
+    display: grid;
+    place-items: center;
+    background: #fff;
+    border: 1px solid var(--rc-line);
+    font-size: 30px;
   }
 
   .empty-title {
     color: var(--rc-text);
-    font-weight: 600;
+    font-weight: 700;
+    font-size: 16px;
   }
 
   .empty-sub {
@@ -658,51 +888,85 @@ export default {
   }
 }
 
-.robot-bar {
+.robot-bar,
+.status-board,
+.notice,
+.control-board,
+.robot-foot {
   flex: 0 0 auto;
+}
+
+.robot-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 12px;
+}
+
+.bar-identity,
+.identity-copy,
+.bar-actions,
+.bar-meta {
+  display: flex;
+  align-items: center;
 }
 
 .bar-identity {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
 
-.live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #64748b;
+.identity-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  border: 1px solid var(--rc-line);
+  color: var(--rc-muted);
+  font-size: 22px;
+  flex: 0 0 auto;
 
-  &.on {
-    background: var(--rc-ok);
-    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+  &.is-on {
+    color: var(--rc-ok);
+    background: #ecfdf3;
+    border-color: #abefc6;
+  }
+
+  &.is-off {
+    color: var(--rc-danger);
+    background: #fef3f2;
+    border-color: #fecdca;
   }
 }
 
-.bar-title {
-  font-weight: 700;
-  font-size: 15px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.identity-copy {
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
 }
 
-.bar-sn {
+.bar-title {
+  font-weight: 750;
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.bar-meta {
+  gap: 8px;
+  flex-wrap: wrap;
   color: var(--rc-muted);
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+
+  .is-warn {
+    color: var(--rc-danger);
+    font-weight: 700;
+  }
 }
 
 .bar-actions {
-  display: flex;
-  align-items: center;
   gap: 8px;
   flex-shrink: 0;
 }
@@ -711,117 +975,179 @@ export default {
   margin-left: 4px;
 }
 
-.status-strip {
-  flex: 0 0 auto;
+.status-board {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(140px, 1.4fr);
-  gap: 6px;
-  margin-bottom: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
 }
 
-.metric {
+.status-card {
   background: var(--rc-panel);
   border: 1px solid var(--rc-line);
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: 12px;
+  padding: 10px 12px;
   min-width: 0;
 
-  &.tone-run {
-    border-color: #86efac;
-    background: #f0fdf4;
+  &.is-on,
+  &.is-run {
+    background: #ecfdf3;
+    border-color: #abefc6;
   }
 
-  &.tone-idle {
-    border-color: #93c5fd;
+  &.is-idle {
     background: #eff6ff;
+    border-color: #bfdbfe;
   }
 
-  &.tone-off {
-    border-color: #ced4da;
-    background: #f8f9fa;
+  &.is-off {
+    background: #fef3f2;
+    border-color: #fecdca;
   }
 
-  &.is-run .metric-v,
-  .metric-v.is-run {
-    color: var(--rc-ok);
-  }
-
-  .metric-v.is-local {
-    color: var(--rc-danger);
+  &.is-unknown {
+    background: #f8fafc;
   }
 }
 
-.metric-k {
+.status-k,
+.status-v {
   display: block;
+}
+
+.status-k {
   color: var(--rc-muted);
   font-size: 12px;
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 
-.metric-v {
-  display: block;
-  font-size: 15px;
-  font-weight: 700;
+.status-v {
+  font-size: 16px;
   line-height: 1.25;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.program-name {
+.notice {
+  padding: 10px 12px;
+  border-radius: 10px;
   font-size: 13px;
+  font-weight: 650;
 }
 
-.remote-banner {
-  flex: 0 0 auto;
-  margin-bottom: 8px;
-  padding: 8px 10px;
-  border: 1px solid #fecaca;
-  border-radius: 8px;
-  background: #fef2f2;
-  color: #b91c1c;
-  font-size: 13px;
-  font-weight: 600;
+.notice-warn {
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  color: #b42318;
+}
+
+.notice-info {
+  background: #eff8ff;
+  border: 1px solid #b2ddff;
+  color: #175cd3;
 }
 
 .control-board {
   flex: 1 0 auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
+  grid-template-columns: minmax(280px, 0.92fr) minmax(0, 1.08fr);
   grid-template-areas:
-    "program power"
-    "safety quick";
-  gap: 8px;
-  align-items: stretch;
+    "cabinet program"
+    "ur safety";
+  gap: 12px;
 }
 
-.zone {
+.panel {
   background: var(--rc-panel);
   border: 1px solid var(--rc-line);
-  border-radius: 10px;
-  padding: 10px;
+  border-radius: 14px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
 
-.zone-program { grid-area: program; }
-.zone-power { grid-area: power; }
-.zone-safety { grid-area: safety; }
-.zone-quick { grid-area: quick; }
+.panel-cabinet { grid-area: cabinet; }
+.panel-program { grid-area: program; }
+.panel-ur { grid-area: ur; }
+.panel-safety { grid-area: safety; }
 
-.zone-head {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--rc-muted);
+.control-board.no-cabinet {
+  grid-template-areas:
+    "program program"
+    "ur safety";
 }
 
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panel-title {
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.panel-sub {
+  margin-top: 2px;
+  color: var(--rc-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.program-chip {
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: #f2f4f7;
+  color: var(--rc-muted);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+
+  &.running {
+    background: #ecfdf3;
+    color: var(--rc-ok);
+  }
+}
+
+.action-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.action-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+
+  em {
+    font-style: normal;
+    font-size: 12px;
+    color: var(--rc-muted);
+
+    &.is-on { color: var(--rc-ok); }
+    &.is-off { color: var(--rc-danger); }
+  }
+}
+
+.pair-actions,
 .program-load,
-.quick-form,
 .adv-row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
+}
 
+.program-load {
   .el-select,
   .el-input {
     flex: 1 1 auto;
@@ -834,70 +1160,44 @@ export default {
   }
 }
 
-.transport {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+.action-btn,
+.transport-btn,
+.mode-btn {
+  cursor: pointer;
+  touch-action: manipulation;
+  font-weight: 700;
 }
 
-.t-btn {
-  min-height: 64px;
-  border: none;
+.action-btn {
+  flex: 1 1 0;
+  min-height: 48px;
   border-radius: 10px;
-  color: #fff;
-  display: flex;
-  flex-direction: column;
+  border: 1px solid transparent;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  font-weight: 700;
+  gap: 6px;
   font-size: 14px;
-  cursor: pointer;
-  touch-action: manipulation;
-
-  i {
-    font-size: 24px;
-    line-height: 1;
-  }
+  padding: 8px 10px;
 
   &:disabled {
-    opacity: 0.4;
+    opacity: 0.38;
     cursor: not-allowed;
   }
 
-  &.play { background: #198754; }
-  &.pause { background: #c0560a; }
-  &.resume { background: #0d6efd; }
-  &.stop { background: #dc3545; }
-}
-
-.power-grid,
-.safety-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.p-btn {
-  min-height: 44px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  color: #fff;
-  font-weight: 650;
-  font-size: 14px;
-  padding: 6px 8px;
-  cursor: pointer;
-  touch-action: manipulation;
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
+  &.primary { background: #157347; color: #fff; }
+  &.danger { background: #c2414b; color: #fff; }
+  &.warn { background: #b45309; color: #fff; }
+  &.secondary {
+    background: #f8fafc;
+    border-color: var(--rc-line);
+    color: var(--rc-text);
   }
-
-  &.ok { background: #198754; }
-  &.warn { background: #c0560a; }
-  &.info { background: #0d6efd; }
-  &.danger { background: #dc3545; }
+  &.danger-outline {
+    background: #fff;
+    border-color: #fecdca;
+    color: var(--rc-danger);
+  }
   &.ghost {
     background: #fff;
     border-color: var(--rc-line);
@@ -905,49 +1205,72 @@ export default {
   }
 }
 
+.transport {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.transport-btn {
+  min-height: 72px;
+  border: none;
+  border-radius: 12px;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 14px;
+
+  i { font-size: 22px; line-height: 1; }
+
+  &:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+
+  &.play { background: #157347; }
+  &.pause { background: #b45309; }
+  &.resume { background: #1d4ed8; }
+  &.stop { background: #c2414b; }
+}
+
 .mode-seg {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  background: #eef1f5;
-  border: 1px solid var(--rc-line);
-  border-radius: 10px;
+  background: #f2f4f7;
+  border-radius: 12px;
   padding: 4px;
 }
 
 .mode-btn {
-  min-height: 40px;
+  min-height: 42px;
   border: none;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--rc-muted);
   font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  touch-action: manipulation;
 
   &.active {
     background: #fff;
     color: var(--rc-info);
-    box-shadow: 0 1px 2px rgba(13, 110, 253, 0.18);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
   }
 
-  &.accent {
-    color: var(--rc-ok);
-  }
+  &.accent { color: var(--rc-ok); }
 
   &:disabled {
-    opacity: 0.4;
+    opacity: 0.38;
     cursor: not-allowed;
   }
 }
 
 .robot-foot {
-  flex: 0 0 auto;
-  margin-top: 8px;
-  min-height: 32px;
-  border-radius: 8px;
-  padding: 6px 10px;
+  min-height: 36px;
+  border-radius: 10px;
+  padding: 8px 12px;
   background: #fff;
   border: 1px solid var(--rc-line);
 
@@ -957,24 +1280,22 @@ export default {
   }
 
   &.ok {
-    border-color: #a3e4bf;
-    background: #eaf8f0;
-
+    border-color: #abefc6;
+    background: #ecfdf3;
     .foot-msg { color: #146c43; }
   }
 
   &.fail {
-    border-color: #f1aeb5;
-    background: #fcebec;
-
-    .foot-msg { color: #b02a37; }
+    border-color: #fecdca;
+    background: #fef3f2;
+    .foot-msg { color: #b42318; }
   }
 }
 
 .adv-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .adv-block {
@@ -1008,6 +1329,14 @@ export default {
   }
 }
 
+.adv-row {
+  .el-select,
+  .el-input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
 .raw-box {
   margin: 0;
   max-height: 160px;
@@ -1019,18 +1348,19 @@ export default {
   font-size: 12px;
 }
 
-@container robot (max-width: 920px) {
-  .status-strip {
+@container robot (max-width: 980px) {
+  .status-board {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .control-board {
+  .control-board,
+  .control-board.no-cabinet {
     grid-template-columns: 1fr;
     grid-template-areas:
+      "cabinet"
       "program"
-      "power"
-      "safety"
-      "quick";
+      "ur"
+      "safety";
   }
 }
 
@@ -1043,17 +1373,19 @@ export default {
     display: none;
   }
 
-  .status-strip {
+  .status-board {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .program-load,
-  .quick-form {
+  .pair-actions,
+  .adv-row {
     flex-wrap: wrap;
   }
 
   .program-load .el-select,
-  .quick-form .el-input {
+  .adv-row .el-input,
+  .adv-row .el-select {
     flex-basis: 100%;
   }
 
@@ -1061,18 +1393,9 @@ export default {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-
-@container robot (max-width: 420px) {
-  .power-grid,
-  .safety-grid,
-  .mode-seg {
-    grid-template-columns: 1fr;
-  }
-}
 </style>
 
 <style lang="scss">
-/* 抽屜會掛到 body，寬度改由這裡限制，窄螢幕才不會超出畫面 */
 .robot-advanced-drawer {
   max-width: 100vw;
 }

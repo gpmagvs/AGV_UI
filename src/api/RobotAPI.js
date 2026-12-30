@@ -11,6 +11,19 @@ export const RobotAPI = {
     return ret.data
   },
 
+  async CabinetPowerOn() {
+    const ret = await axios_entity.post('api/Robot/CabinetPowerOn')
+    return ret.data
+  },
+  async CabinetPowerOff() {
+    const ret = await axios_entity.post('api/Robot/CabinetPowerOff')
+    return ret.data
+  },
+  async SafeStop(allowMove) {
+    const ret = await axios_entity.post('api/Robot/SafeStop', null, { params: { allowMove } })
+    return ret.data
+  },
+
   async PowerOn() {
     const ret = await axios_entity.post('api/Robot/PowerOn')
     return ret.data

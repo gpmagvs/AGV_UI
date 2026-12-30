@@ -155,6 +155,10 @@ export default {
     StateFormatter(row, column, cellValue, index) {
       return cellValue == true ? 1 : 0;
     },
+    /** 手臂電源輸出。名稱來自 IO 表，需與後端 DO 名稱一致 */
+    IsRobotPowerOutput(row) {
+      return row.Name === 'Robot_Power_On' || row.Name === 'Robot_Power_Off';
+    },
     PageChangeHandler(number) {
       this.pagecurrent = number - 1;
     },
@@ -185,11 +189,16 @@ export default {
         //   this.WriteDIOHandle();
         //   return;
         // }
-        if (row.manualToggleNeedConfirmed) {
+        // 手臂電源打開會實際供電，只有要設成 ON 時才確認；設回 OFF 維持原本操作
+        const turningRobotPowerOn = this.toChangeState && this.IsRobotPowerOutput(row);
+        if (turningRobotPowerOn || row.manualToggleNeedConfirmed) {
+          const confirmText = turningRobotPowerOn
+            ? '確定要將 ' + row.Name + ' 設為 ON 嗎?'
+            : '確定要將 ' + this.FormatAddress(row.Address) + ' 的狀態改為' + (row.State ? 0 : 1) + '嗎?';
           this.$swal.fire(
             {
               title: 'Warning',
-              text: '確定要將 ' + this.FormatAddress(row.Address) + ' 的狀態改為' + (row.State ? 0 : 1) + '嗎?',
+              text: confirmText,
               icon: 'warning',
               showCancelButton: true,
               confirmButtonText: 'OK',
