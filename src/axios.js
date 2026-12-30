@@ -5,11 +5,17 @@ import { ElMessage } from "element-plus";
 const vcs_axios = axios.create({
     baseURL: param.backend_host
 })
+function isCanceledRequest(err) {
+    return axios.isCancel(err) || err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.message === 'canceled';
+}
+
 vcs_axios.interceptors.request.use(
     (config) => {
         return config
     },
     (err) => {
+        if (isCanceledRequest(err))
+            return Promise.reject(err);
         console.log(err + '請求失敗')
         ElMessage.error({
             message: "請求失敗"
@@ -24,6 +30,8 @@ vcs_axios.interceptors.response.use(
         return res
     },
     (err) => {
+        if (isCanceledRequest(err))
+            return Promise.reject(err);
         var config = err.config;
         console.log(err)
 

@@ -1,10 +1,14 @@
 <template>
-  <div class="robot-control" v-loading="busy" :element-loading-text="busyText">
+  <div class="robot-control" v-loading="busy && !cabinetPowerWaiting" :element-loading-text="busyText">
+    <div v-if="cabinetPowerWaiting" class="wait-bar">
+      <span>{{ cabinetPowerWaitText }}</span>
+      <el-button size="small" :disabled="!enabled" @click="CancelCabinetPowerWait">{{ $t('robot.cabinet_power_cancel') }}</el-button>
+    </div>
     <div v-if="!hasRobot" class="robot-empty">
       <div class="empty-icon"><i class="bi bi-robot"></i></div>
       <div class="empty-title">{{ $t('robot.no_robot') }}</div>
       <div v-if="controlType" class="empty-sub">{{ $t('robot.control_type') }}: {{ controlType }}</div>
-      <el-button type="primary" @click="RefreshStatus">{{ $t('robot.refresh') }}</el-button>
+      <el-button type="primary" :loading="statusRefreshing" @click="RefreshStatus()">{{ $t('robot.refresh') }}</el-button>
     </div>
 
     <template v-else>
@@ -24,8 +28,7 @@
           </div>
         </div>
         <div class="bar-actions">
-          <el-switch v-model="autoRefresh" :active-text="$t('robot.auto_refresh')" />
-          <el-button :disabled="busy" @click="RefreshStatus">
+          <el-button :loading="statusRefreshing" :disabled="busy" @click="RefreshStatus()">
             <i class="bi bi-arrow-clockwise"></i>
             <span class="bar-action-text">{{ $t('robot.refresh') }}</span>
           </el-button>
@@ -310,7 +313,7 @@
 <script>
 import { ElMessageBox } from 'element-plus'
 import { RobotAPI, ROBOT_MODE } from '@/api/RobotAPI'
-import { DIOStore } from '@/store'
+import { DIOStore, RobotStore } from '@/store'
 
 export default {
   name: 'RobotControl',
@@ -330,14 +333,17 @@ export default {
       ROBOT_MODE,
       busy: false,
       busyText: '',
-      autoRefresh: false,
-      refreshTimer: null,
+      statusRefreshing: false,
+      cabinetPowerOperation: 'None',
+      commandBusy: false,
+      lastCabinetPowerCompletedId: 0,
+      cabinetPowerCompletedSeen: false,
+      statusFallbackTimer: null,
       advancedOpen: false,
       hasRobot: false,
       controlType: '',
       cabinetPowerKnown: false,
       cabinetPowered: false,
-      cabinetPowerTimer: null,
       programFilename: '',
       programListLoading: false,
       popupMessage: '',
@@ -371,11 +377,26 @@ export default {
     }
   },
   computed: {
+    sharedRobotStatus() {
+      return RobotStore.getters.Status
+    },
+    cabinetPowerWaiting() {
+      return this.cabinetPowerOperation === 'Starting' || this.cabinetPowerOperation === 'Stopping'
+    },
+    cabinetPowerWaitText() {
+      return this.cabinetPowerOperation === 'Stopping'
+        ? this.$t('robot.cabinet_power_off_waiting')
+        : this.$t('robot.cabinet_power_on_waiting')
+    },
+    dashboardAvailable() {
+      if (!this.hasCabinetPowerControl) return true
+      return this.cabinetPowerKnown && this.cabinetPowered
+    },
     canOperate() {
-      return this.enabled && this.hasRobot && !this.busy
+      return this.enabled && this.hasRobot && !this.busy && !this.commandBusy && !this.cabinetPowerWaiting && this.dashboardAvailable
     },
     canUseCabinet() {
-      return this.enabled && !this.busy
+      return this.enabled && !this.busy && !this.commandBusy && !this.cabinetPowerWaiting
     },
     canStartCabinetPower() {
       return this.canUseCabinet && this.cabinetPowerKnown && !this.cabinetPowered
@@ -458,42 +479,35 @@ export default {
     },
   },
   watch: {
-    autoRefresh() {
-      this.SyncAutoRefreshTimer()
+    sharedRobotStatus: {
+      handler(status) {
+        if (status) this.ApplyRobotFrontendStatus(status)
+      },
+      immediate: true,
     },
     active(isActive) {
-      this.SyncAutoRefreshTimer()
       if (isActive) {
         this.RefreshStatus({ silent: true }).then(() => this.FetchPrograms({ silent: true }))
-        this.StartCabinetPowerPolling()
+        this.StartStatusFallbackPolling()
       } else {
-        this.StopCabinetPowerPolling()
+        this.StopStatusFallbackPolling()
       }
     },
   },
   mounted() {
     window.addEventListener('resize', this.OnViewportResize)
     if (this.active) {
-      this.RefreshStatus().then(() => this.FetchPrograms({ silent: true }))
-      this.StartCabinetPowerPolling()
+      this.RefreshStatus({ silent: true }).then(() => this.FetchPrograms({ silent: true }))
+      this.StartStatusFallbackPolling()
     }
-    this.SyncAutoRefreshTimer()
   },
   beforeUnmount() {
     window.removeEventListener('resize', this.OnViewportResize)
-    this.StopAutoRefresh()
-    this.StopCabinetPowerPolling()
+    this.StopStatusFallbackPolling()
   },
   methods: {
     OnViewportResize() {
       this.viewportWidth = window.innerWidth
-    },
-    SyncAutoRefreshTimer() {
-      if (this.autoRefresh && this.active) {
-        this.StartAutoRefresh()
-      } else {
-        this.StopAutoRefresh()
-      }
     },
     onOff(value) {
       if (value === null || value === undefined) return '—'
@@ -514,68 +528,78 @@ export default {
     isMode(mode) {
       return Number(this.status.robotMode) === mode
     },
-    StartAutoRefresh() {
-      this.StopAutoRefresh()
-      this.refreshTimer = setInterval(() => {
-        if (!this.active || !this.autoRefresh || this.busy) return
-        this.RefreshStatus({ silent: true })
-      }, 2000)
-    },
-    StopAutoRefresh() {
-      if (this.refreshTimer) {
-        clearInterval(this.refreshTimer)
-        this.refreshTimer = null
-      }
-    },
     OpenAdvanced() {
       this.advancedOpen = true
     },
     OnAdvancedOpened() {
       this.RefreshUrExtra({ silent: true })
     },
+    ClearDashboardStatus() {
+      this.status.robotMode = null
+      this.status.safetyMode = null
+      this.status.programState = null
+      this.status.loadedProgram = null
+      this.status.isProgramRunning = null
+      this.status.isInRemoteControl = null
+      this.status.robotModel = null
+      this.status.serialNumber = null
+    },
+    pickField(info, pascalName) {
+      if (!info) return undefined
+      if (info[pascalName] !== undefined) return info[pascalName]
+      const camelName = pascalName.charAt(0).toLowerCase() + pascalName.slice(1)
+      return info[camelName]
+    },
+    ApplyRobotFrontendStatus(info) {
+      if (!info) return
+      this.hasRobot = !!(this.pickField(info, 'HasRobot'))
+      this.controlType = this.pickField(info, 'ControlType') || ''
+      this.commandBusy = !!this.pickField(info, 'CommandBusy')
+      this.cabinetPowerOperation = this.pickField(info, 'CabinetPowerOperation') || 'None'
+      this.ApplyCabinetPower(info)
+
+      const completedId = Number(this.pickField(info, 'CabinetPowerCompletedId') || 0)
+      if (!this.cabinetPowerCompletedSeen) {
+        this.lastCabinetPowerCompletedId = completedId
+        this.cabinetPowerCompletedSeen = true
+      } else if (completedId !== this.lastCabinetPowerCompletedId) {
+        this.lastCabinetPowerCompletedId = completedId
+        const message = this.pickField(info, 'LastCabinetPowerMessage')
+        if (message) {
+          this.NotifyResult(!!this.pickField(info, 'LastCabinetPowerSuccess'), message)
+        }
+      }
+
+      if (!this.hasRobot || !this.dashboardAvailable) {
+        this.ClearDashboardStatus()
+        return
+      }
+
+      this.status.robotMode = this.pickField(info, 'RobotMode') ?? null
+      this.status.safetyMode = this.pickField(info, 'SafetyMode') ?? null
+      this.status.programState = this.pickField(info, 'ProgramState') ?? null
+      this.status.loadedProgram = this.pickField(info, 'LoadedProgram') ?? null
+      this.status.isProgramRunning = this.pickField(info, 'IsProgramRunning') ?? null
+      this.status.isInRemoteControl = this.pickField(info, 'IsInRemoteControl') ?? null
+      this.status.robotModel = this.pickField(info, 'RobotModel') ?? null
+      this.status.serialNumber = this.pickField(info, 'SerialNumber') ?? null
+    },
     async RefreshStatus({ silent = false } = {}) {
+      if (this.statusRefreshing) return
+      this.statusRefreshing = true
       try {
-        if (!silent) this.busy = true
-        const hasInfo = await RobotAPI.HasRobot()
-        this.hasRobot = !!(hasInfo?.hasRobot ?? hasInfo?.HasRobot)
-        this.controlType = hasInfo?.controlType || hasInfo?.ControlType || ''
-        this.ApplyCabinetPower(hasInfo)
-        if (!this.hasRobot) return
-
-        const [
-          robotMode,
-          safetyMode,
-          programState,
-          loadedProgram,
-          isProgramRunning,
-          isInRemoteControl,
-          robotModel,
-          serialNumber,
-        ] = await Promise.all([
-          RobotAPI.GetRobotMode(),
-          RobotAPI.GetSafetyMode(),
-          RobotAPI.GetProgramState(),
-          RobotAPI.GetLoadedProgram(),
-          RobotAPI.IsProgramRunning(),
-          RobotAPI.IsInRemoteControl(),
-          RobotAPI.GetRobotModel(),
-          RobotAPI.GetSerialNumber(),
-        ])
-
-        this.status.robotMode = this.pickValue(robotMode)
-        this.status.safetyMode = this.pickValue(safetyMode)
-        this.status.programState = this.pickValue(programState)
-        this.status.loadedProgram = this.pickValue(loadedProgram)
-        this.status.isProgramRunning = this.pickValue(isProgramRunning)
-        this.status.isInRemoteControl = this.pickValue(isInRemoteControl)
-        this.status.robotModel = this.pickValue(robotModel)
-        this.status.serialNumber = this.pickValue(serialNumber)
+        const info = silent ? await RobotAPI.GetStatus() : await RobotAPI.RefreshStatus()
+        RobotStore.commit('updateStatus', info)
+        this.ApplyRobotFrontendStatus(info)
+        if (!silent && this.hasRobot && this.dashboardAvailable) {
+          await this.FetchPrograms({ silent: true })
+        }
       } catch (ex) {
         if (!silent) {
           this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
         }
       } finally {
-        if (!silent) this.busy = false
+        this.statusRefreshing = false
       }
     },
     pickValue(result) {
@@ -600,7 +624,7 @@ export default {
         const result = await RobotAPI[apiName]()
         const ok = this.isSuccess(result)
         this.NotifyResult(ok, this.resultMessage(result) || (ok ? this.$t('robot.success') : this.$t('robot.failed')))
-        await this.RefreshStatus({ silent: true })
+        await this.RefreshStatus()
       } catch (ex) {
         this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
       } finally {
@@ -608,29 +632,28 @@ export default {
       }
     },
     ApplyCabinetPower(info) {
-      this.cabinetPowerKnown = !!(info?.robotPowerKnown ?? info?.RobotPowerKnown)
-      this.cabinetPowered = !!(info?.robotPowered ?? info?.RobotPowered)
+      const wasPowered = this.cabinetPowerKnown && this.cabinetPowered
+      this.cabinetPowerKnown = !!this.pickField(info, 'RobotPowerKnown')
+      this.cabinetPowered = !!this.pickField(info, 'RobotPowered')
+      const nowPowered = this.cabinetPowerKnown && this.cabinetPowered
+      if (this.hasCabinetPowerControl && wasPowered && !nowPowered) {
+        this.ClearDashboardStatus()
+      }
+      if (this.hasCabinetPowerControl && !wasPowered && nowPowered && this.hasRobot && this.active) {
+        this.FetchPrograms({ silent: true })
+      }
     },
-    StartCabinetPowerPolling() {
-      this.StopCabinetPowerPolling()
-      this.cabinetPowerTimer = setInterval(() => {
+    StartStatusFallbackPolling() {
+      this.StopStatusFallbackPolling()
+      this.statusFallbackTimer = setInterval(() => {
         if (!this.active) return
-        this.RefreshCabinetPower()
+        this.RefreshStatus({ silent: true })
       }, 2000)
     },
-    StopCabinetPowerPolling() {
-      if (!this.cabinetPowerTimer) return
-      clearInterval(this.cabinetPowerTimer)
-      this.cabinetPowerTimer = null
-    },
-    async RefreshCabinetPower() {
-      try {
-        const info = await RobotAPI.HasRobot()
-        this.ApplyCabinetPower(info)
-      } catch {
-        this.cabinetPowerKnown = false
-        this.cabinetPowered = false
-      }
+    StopStatusFallbackPolling() {
+      if (!this.statusFallbackTimer) return
+      clearInterval(this.statusFallbackTimer)
+      this.statusFallbackTimer = null
     },
     async ConfirmCabinet(apiName, confirmText) {
       try {
@@ -639,14 +662,19 @@ export default {
           confirmButtonText: 'OK',
           cancelButtonText: this.$t('fork_ctl_cancel'),
         })
-        this.busyText = apiName === 'CabinetPowerOn'
-          ? this.$t('robot.cabinet_power_on_waiting')
-          : this.$t('robot.cabinet_power_off_waiting')
-        await this.RunCabinetCommand(() => RobotAPI[apiName]())
-      } catch {
-        // cancelled
+        this.busy = true
+        const result = await RobotAPI[apiName]()
+        const ok = this.isSuccess(result)
+        if (!ok) {
+          this.NotifyResult(false, this.resultMessage(result) || this.$t('robot.failed'))
+        }
+        await this.RefreshStatus({ silent: true })
+      } catch (ex) {
+        if (ex !== 'cancel' && ex !== 'close') {
+          this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
+        }
       } finally {
-        this.busyText = ''
+        this.busy = false
       }
     },
     async ConfirmSafeAllow() {
@@ -664,17 +692,26 @@ export default {
     async SetSafeStop(allowMove) {
       await this.RunCabinetCommand(() => RobotAPI.SafeStop(allowMove))
     },
+    async CancelCabinetPowerWait() {
+      try {
+        const result = await RobotAPI.CabinetPowerCancel()
+        if (!this.isSuccess(result)) {
+          this.NotifyResult(false, this.resultMessage(result) || this.$t('robot.failed'))
+        }
+        await this.RefreshStatus({ silent: true })
+      } catch (ex) {
+        this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
+      }
+    },
     async RunCabinetCommand(request) {
       this.busy = true
       try {
         const result = await request()
         const ok = this.isSuccess(result)
         this.NotifyResult(ok, this.resultMessage(result) || (ok ? this.$t('robot.success') : this.$t('robot.failed')))
-        await this.RefreshCabinetPower()
-        await this.RefreshStatus({ silent: true })
+        await this.RefreshStatus()
       } catch (ex) {
         this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
-        await this.RefreshCabinetPower()
       } finally {
         this.busy = false
       }
@@ -697,7 +734,7 @@ export default {
         const result = await RobotAPI.SetRobotMode(targetRobotMode, stopProgram, playProgram)
         const ok = this.isSuccess(result)
         this.NotifyResult(ok, this.resultMessage(result))
-        await this.RefreshStatus({ silent: true })
+        await this.RefreshStatus()
       } catch (ex) {
         this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
       } finally {
@@ -711,7 +748,7 @@ export default {
         const result = await RobotAPI.LoadProgram(this.programFilename)
         const ok = this.isSuccess(result)
         this.NotifyResult(ok, this.resultMessage(result))
-        await this.RefreshStatus({ silent: true })
+        await this.RefreshStatus()
       } catch (ex) {
         this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
       } finally {
@@ -743,7 +780,7 @@ export default {
       }
     },
     async RefreshUrExtra({ silent = false } = {}) {
-      if (!silent) this.busy = true
+      if (!this.dashboardAvailable) return
       try {
         const [operationalMode, userRole, safetyStatus, polyScopeVersion, isProgramSaved] = await Promise.all([
           RobotAPI.GetOperationalMode(),
@@ -759,8 +796,6 @@ export default {
         this.urStatus.isProgramSaved = this.pickValue(isProgramSaved)
       } catch (ex) {
         if (!silent) this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
-      } finally {
-        if (!silent) this.busy = false
       }
     },
     async LoadInstallation() {
@@ -799,9 +834,11 @@ export default {
       }
     },
     async FetchPrograms({ silent = false } = {}) {
-      if (!this.hasRobot) return
+      if (!this.hasRobot || !this.dashboardAvailable) {
+        this.programList = []
+        return
+      }
       this.programListLoading = true
-      if (!silent) this.busy = true
       try {
         const result = await RobotAPI.GetPrograms()
         const value = this.pickValue(result)
@@ -811,7 +848,6 @@ export default {
         if (!silent) this.NotifyResult(false, ex?.message || this.$t('robot.request_failed'))
       } finally {
         this.programListLoading = false
-        if (!silent) this.busy = false
       }
     },
     async SendRawRequest() {
@@ -831,6 +867,20 @@ export default {
 </script>
 
 <style scoped lang="scss">
+.wait-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eff8ff;
+  border: 1px solid #b2ddff;
+  color: #175cd3;
+  font-size: 13px;
+  font-weight: 650;
+}
+
 .robot-control {
   --rc-bg: #eef2f6;
   --rc-panel: #ffffff;

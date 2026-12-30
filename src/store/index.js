@@ -1011,6 +1011,22 @@ export const SaftyPLCStore = createStore({
   }
 })
 
+/** 車載共享的機器手臂狀態（SignalR: RobotStatus） */
+export const RobotStore = createStore({
+  state: {
+    Status: undefined
+  },
+  getters: {
+    Status: state => state.Status,
+    HasRobot: state => !!(state.Status?.HasRobot ?? state.Status?.hasRobot)
+  },
+  mutations: {
+    updateStatus(state, data) {
+      state.Status = data ?? undefined
+    }
+  }
+})
+
 export var ForkTeachStore = createStore({
   state: {
     HasAnyChanged: false

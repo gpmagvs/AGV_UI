@@ -428,6 +428,8 @@
     "cabinet_power_off_confirm": "確認關閉手臂電源",
     "cabinet_power_on_waiting": "手臂上電中",
     "cabinet_power_off_waiting": "手臂斷電中",
+    "cabinet_power_cancel": "取消",
+    "cabinet_power_canceled": "手臂電源操作已取消",
     "safe_stop": "安全停止",
     "safe_allow": "允許動作",
     "safe_allow_confirm": "確認允許手臂動作",

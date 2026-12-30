@@ -10,6 +10,14 @@ export const RobotAPI = {
     const ret = await axios_entity.get('api/Robot/HasRobot')
     return ret.data
   },
+  async GetStatus() {
+    const ret = await axios_entity.get('api/Robot/Status')
+    return ret.data
+  },
+  async RefreshStatus() {
+    const ret = await axios_entity.post('api/Robot/RefreshStatus')
+    return ret.data
+  },
 
   async CabinetPowerOn() {
     const ret = await axios_entity.post('api/Robot/CabinetPowerOn')
@@ -17,6 +25,10 @@ export const RobotAPI = {
   },
   async CabinetPowerOff() {
     const ret = await axios_entity.post('api/Robot/CabinetPowerOff')
+    return ret.data
+  },
+  async CabinetPowerCancel() {
+    const ret = await axios_entity.post('api/Robot/CabinetPowerCancel')
     return ret.data
   },
   async SafeStop(allowMove) {
