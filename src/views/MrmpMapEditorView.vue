@@ -72,6 +72,17 @@
               <i :class="['bi', tool.icon]"></i>
               <span>{{ tool.label }}</span>
             </button>
+            <button
+              type="button"
+              class="tool-btn teach-btn"
+              :class="{ blocked: !!teachBlockReason }"
+              :disabled="teaching"
+              :title="teachBlockReason || '以 AGV 目前的位置與角度建立站點'"
+              @click="teachStationAtVehicle"
+            >
+              <i :class="['bi', teaching ? 'bi-hourglass-split' : 'bi-geo-fill']"></i>
+              <span>{{ teaching ? '取樣中' : '踩點' }}</span>
+            </button>
           </nav>
 
           <div class="tool-hint">
@@ -144,8 +155,8 @@
           <!-- 圖資：站點／區域清單與屬性 -->
           <div v-if="sideTab === 'map'" class="panel-scroll">
             <el-radio-group v-model="listTab" size="small" class="list-switch">
-              <el-radio-button label="station">站點 {{ stations.length }}</el-radio-button>
-              <el-radio-button label="area">區域 {{ areas.length }}</el-radio-button>
+              <el-radio-button label="station">站點 ({{ stations.length }})</el-radio-button>
+              <el-radio-button label="area">區域 ({{ areas.length }})</el-radio-button>
             </el-radio-group>
 
             <div v-if="outOfRangeItems.length" class="notice warn">
@@ -222,6 +233,15 @@
                     />
                   </div>
                   <small v-if="!slamEditable" class="slam-hint">尚未設定解析度與原點，無法使用 SLAM 座標；請先到地圖設定填寫。</small>
+                  <label>AGV 踩點</label>
+                  <el-button
+                    size="small"
+                    :loading="teaching"
+                    :title="teachBlockReason || '把這個站點的座標與朝向改成 AGV 目前的位置與角度'"
+                    @click="applyVehiclePoseToSelected"
+                  >
+                    套用 AGV 位置
+                  </el-button>
                   <template v-if="stationRequiresPeers(editType)">
                     <template v-if="stationAllowsGatewayFalse(editType)">
                     <label>可自由導航</label>
@@ -615,7 +635,7 @@
               <el-tag v-else size="small" type="info">預設值</el-tag>
             </div>
             <div class="form-grid wide">
-              <label>車長（牙叉縮回）cm</label>
+              <label>車長 cm</label>
               <el-input-number v-model="pathVehicleLength" :min="10" :max="1000" :step="5" controls-position="right" />
               <label>車寬 cm</label>
               <el-input-number v-model="pathVehicleWidth" :min="10" :max="1000" :step="5" controls-position="right" />
@@ -689,7 +709,8 @@ import MrmpVehicleControlCard from '@/components/MrmpMap/MrmpVehicleControlCard.
 import MrmpCalibrationDialog from '@/components/MrmpMap/MrmpCalibrationDialog.vue'
 import { convertHeadingDeg, convertPixel, slamToPixel } from '@/utils/mrmpCalibration.js'
 import bus from '@/event-bus'
-import { AGVStatusStore } from '@/store'
+import { AGVStatusStore, UIStore } from '@/store'
+import { useBackendConnection } from '@/composables/v3/useBackendConnection'
 import { getV3ReturnPath } from '@/utils/homeRoute'
 
 const STRATEGY_LABELS = {
@@ -710,6 +731,16 @@ const NAV_POLL_INTERVAL_MS = 1000
 const READINESS_POLL_INTERVAL_MS = 2000
 /** SICK loc_status 定位正常值（同後端 IsLocatingError 判斷）。 */
 const SICK_LOCALIZATION_OK = 10
+
+/** 車載回報的車控（ROS）連線狀態：0 為已連線（ConnectionStateVM.CONNECTION） */
+const VEHICLE_CONTROL_CONNECTED = 0
+
+/** AGV 踩點：取樣時間，以及取樣期間可接受的位移與轉動（定位本身會有小幅跳動） */
+const TEACH_SAMPLE_MS = 1000
+const TEACH_MAX_MOVE_M = 0.02
+const TEACH_MAX_TURN_DEG = 1
+/** 踩點位置在此距離內已有站點時，先詢問是否更新該站點 */
+const TEACH_NEARBY_M = 0.3
 const NAV_ACTIVE_STATES = ['RUNNING', 'STOPPING']
 const NAV_STATE_LABELS = {
   IDLE: '待命',
@@ -768,6 +799,10 @@ const AREA_LABELS = {
 export default {
   name: 'MrmpMapEditorView',
   components: { MrmpPathOptionsForm, MrmpMapSettingsForm, MrmpVehicleControlCard, MrmpCalibrationDialog },
+  setup() {
+    const { isConnected, hasReceivedStatus } = useBackendConnection()
+    return { backendConnected: isConnected, hasReceivedStatus }
+  },
   data() {
     return {
       tools: TOOLS,
@@ -798,6 +833,10 @@ export default {
       defaultTheta: 0,
       /** 選取模式下是否可用滑鼠拖曳站點；預設關閉，避免點擊時誤移。 */
       allowStationDrag: false,
+      /** AGV 踩點取樣中 */
+      teaching: false,
+      /** 上一個踩點建立的站點；下一次踩點沿用它目前的類型。 */
+      lastTaughtStation: null,
       imageWidth: 0,
       imageHeight: 0,
       hasImage: false,
@@ -1061,6 +1100,22 @@ export default {
       if (!pose) return '未取得（車輛未連線或無位姿資料）'
       const text = `(${this.fmt(pose.x)}, ${this.fmt(this.flipY(pose.y))}) px，朝向 ${this.fmt(pose.thetaDeg)}°`
       return pose.locatingError ? `${text}（定位異常）` : text
+    },
+    /** 目前不能用 AGV 位置踩點的原因；可以踩點時為空字串。斷線時 store 會留著最後一次的位置，不可使用。 */
+    teachBlockReason() {
+      if (!this.hasImage) return '請先載入 PNG 底圖。'
+      if (!this.backendConnected || !this.hasReceivedStatus) return '與車載系統未連線，無法取得 AGV 目前位置。'
+      if (UIStore.getters.ConnectionState?.RosbridgeServer !== VEHICLE_CONTROL_CONNECTED) {
+        return '車控系統未連線，AGV 位置不會更新，無法踩點。'
+      }
+      if (!this.displayCalibration) return '圖資尚未設定解析度與原點，無法換算 AGV 位置。'
+      const pose = this.vehiclePosePng
+      if (!pose) return '沒有 AGV 位置資料，無法踩點。'
+      if (pose.locatingError) return 'AGV 定位異常，無法踩點。'
+      if (pose.x < 0 || pose.y < 0 || pose.x >= this.imageWidth || pose.y >= this.imageHeight) {
+        return 'AGV 位置在底圖範圍外，請確認圖資是否正確，以及解析度與原點。'
+      }
+      return ''
     },
     navigationActive() {
       return NAV_ACTIVE_STATES.includes(this.navStatus?.state)
@@ -2077,6 +2132,131 @@ export default {
       if (this.hasImage && outside) {
         this.notify(`站點 ${station.id} 的 SLAM 座標超出底圖範圍，請確認座標或解析度與原點。`, 'warning')
       }
+    },
+    /**
+     * 取得 AGV 靜止時的位姿：間隔取樣兩次，確認期間有收到新資料且車子沒有移動。
+     * 無法踩點時顯示原因並回傳 null。
+     */
+    async captureVehiclePose() {
+      if (this.teaching) return null
+      if (this.teachBlockReason) {
+        this.notify(this.teachBlockReason, 'warning')
+        return null
+      }
+      this.teaching = true
+      try {
+        const before = this.vehiclePosePng
+        const statusBefore = AGVStatusStore.state.AGVStatus
+        await new Promise((resolve) => setTimeout(resolve, TEACH_SAMPLE_MS))
+        if (this.teachBlockReason) {
+          this.notify(this.teachBlockReason, 'warning')
+          return null
+        }
+        if (AGVStatusStore.state.AGVStatus === statusBefore) {
+          this.notify('沒有收到新的 AGV 位置，請確認連線後再試。', 'warning')
+          return null
+        }
+        const pose = this.vehiclePosePng
+        const moved = this.poseDistanceMeters(before, pose)
+        if (moved > TEACH_MAX_MOVE_M || this.headingDifferenceDeg(before.thetaDeg, pose.thetaDeg) > TEACH_MAX_TURN_DEG) {
+          this.notify('AGV 還在移動，請停穩後再踩點。', 'warning')
+          return null
+        }
+        return {
+          x: Math.round(pose.x * 1e6) / 1e6,
+          y: Math.round(pose.y * 1e6) / 1e6,
+          thetaDeg: (Math.round(pose.thetaDeg * 1e3) / 1e3) % 360
+        }
+      } finally {
+        this.teaching = false
+      }
+    },
+    poseDistanceMeters(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y) * Number(this.displayCalibration?.resolution)
+    },
+    headingDifferenceDeg(a, b) {
+      return Math.abs(((((Number(a) - Number(b)) % 360) + 540) % 360) - 180)
+    },
+    /** 以 AGV 目前的位置與角度建立站點；附近已有站點時先詢問要更新或另外新增。 */
+    async teachStationAtVehicle() {
+      const pose = await this.captureVehiclePose()
+      if (!pose) return
+
+      const nearest = this.stations
+        .map((s) => ({ station: s, distance: this.poseDistanceMeters({ x: s.node_x, y: s.node_y }, pose) }))
+        .sort((a, b) => a.distance - b.distance)[0]
+      if (nearest && nearest.distance <= TEACH_NEARBY_M) {
+        const { id, name } = nearest.station
+        try {
+          await ElMessageBox.confirm(
+            `AGV 距離站點 ${name || id} 只有 ${(nearest.distance * 100).toFixed(1)} 公分。要把它更新成 AGV 目前的位置與角度，還是另外新增站點？`,
+            '附近已有站點',
+            {
+              type: 'warning',
+              confirmButtonText: '更新此站點',
+              cancelButtonText: '另外新增',
+              distinguishCancelAndClose: true
+            }
+          )
+          this.applyPoseToStation(id, pose)
+          return
+        } catch (action) {
+          if (action !== 'cancel') return
+        }
+      }
+
+      const id = this.uniqueId('station', this.stations)
+      const type = this.lastTaughtStation?.type || this.defaultStationType
+      this.stations.push({
+        id,
+        name: id,
+        type,
+        node_x: pose.x,
+        node_y: pose.y,
+        theta: pose.thetaDeg,
+        gateway: type !== 'WORK_STATION',
+        interaction_point_peers: []
+      })
+      this.lastTaughtStation = this.stations[this.stations.length - 1]
+      this.showTaughtStation(id, `已在 AGV 位置建立${this.stationTypeLabel(type)} ${id}`)
+    },
+    /** 把選取站點的座標與朝向改成 AGV 目前的位置與角度；編號、類型與前置點不變。 */
+    async applyVehiclePoseToSelected() {
+      if (this.selected?.kind !== 'station') return
+      const id = this.selected.id
+      const pose = await this.captureVehiclePose()
+      const station = pose && this.stations.find((s) => s.id === id)
+      if (!station) return
+      const distance = this.poseDistanceMeters({ x: station.node_x, y: station.node_y }, pose)
+      try {
+        await ElMessageBox.confirm(
+          `站點 ${station.name || id} 將移動 ${distance.toFixed(2)} 公尺，朝向由 ${this.fmt(station.theta)}° 改為 ${this.fmt(pose.thetaDeg)}°。編號、類型與前置點不變。`,
+          '套用 AGV 位置',
+          { type: 'warning', confirmButtonText: '套用', cancelButtonText: '取消' }
+        )
+      } catch {
+        return
+      }
+      this.applyPoseToStation(id, pose)
+    },
+    applyPoseToStation(id, pose) {
+      const station = this.stations.find((s) => s.id === id)
+      if (!station) return
+      station.node_x = pose.x
+      station.node_y = pose.y
+      station.theta = pose.thetaDeg
+      this.showTaughtStation(id, `已將站點 ${station.name || id} 更新為 AGV 位置`)
+    },
+    /** 踩點後標記未儲存、選取該站點並顯示屬性面板。 */
+    showTaughtStation(id, message) {
+      this.markDirty()
+      if (this.mode === 'path') this.setMode('select')
+      this.panelCollapsed = false
+      this.sideTab = 'map'
+      this.listTab = 'station'
+      this.refreshStationFeatures()
+      this.selectItem('station', id)
+      this.notify(`${message}，確認後請按「儲存」。`, 'ok')
     },
     async deleteSelected() {
       if (!this.selected) return
@@ -3617,6 +3797,24 @@ export default {
   &.active {
     background: var(--accent);
     color: #fff;
+  }
+}
+
+.teach-btn {
+  position: relative;
+  margin-top: 9px;
+  color: var(--accent);
+  &::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: 6px;
+    right: 6px;
+    border-top: 1px solid var(--line);
+  }
+  &.blocked {
+    color: var(--muted);
+    opacity: 0.5;
   }
 }
 
