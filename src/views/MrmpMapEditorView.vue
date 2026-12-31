@@ -24,6 +24,9 @@
           載入 PNG
           <input ref="pngInput" type="file" accept="image/png" @change="onPngSelected" />
         </label>
+        <el-button :disabled="saving" title="放棄未儲存的修改，重新載入上次儲存的圖資" @click="restoreLastSaved">
+          <i class="bi bi-arrow-counterclockwise btn-icon"></i>還原至上次儲存
+        </el-button>
         <el-button type="primary" :loading="saving" :disabled="!dirty && !!mapId" @click="saveAll">
           <i class="bi bi-save btn-icon"></i>儲存
         </el-button>
@@ -33,7 +36,6 @@
           <el-button><i class="bi bi-three-dots"></i></el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="reload">重新載入本地</el-dropdown-item>
               <el-dropdown-item command="import">匯入地圖 JSON</el-dropdown-item>
               <el-dropdown-item command="download" :disabled="!mapId">下載 active-map.json</el-dropdown-item>
               <el-dropdown-item divided command="clear" class="danger-item">清除本地圖資</el-dropdown-item>
@@ -74,7 +76,11 @@
 
           <div class="tool-hint">
             <p>{{ modeHint }}</p>
-            <div v-if="mode === 'station'" class="tool-options">
+            <label v-if="mode === 'select'" class="tool-options drag-toggle" title="關閉時點擊站點只會選取，避免誤移">
+              <el-switch v-model="allowStationDrag" size="small" />
+              <span>允許拖曳站點</span>
+            </label>
+            <div v-else-if="mode === 'station'" class="tool-options">
               <el-select v-model="defaultStationType" size="small" class="tool-select">
                 <el-option v-for="t in stationTypes" :key="t" :label="stationTypeLabel(t)" :value="t" />
               </el-select>
@@ -190,12 +196,32 @@
                   </div>
                   <label>SLAM X / Y m</label>
                   <div
-                    class="pair slam-readonly"
-                    :title="dirty ? '依目前（未儲存）的解析度與原點換算，不可編輯' : '由像素座標換算，不可編輯'"
+                    :key="`slam-${slamInputKey}`"
+                    class="pair"
+                    :title="dirty ? '依目前（未儲存）的解析度與原點和像素座標互相換算' : '和像素座標互相換算，修改後站點會移到對應位置'"
                   >
-                    <span>{{ selectedStationSlam ? selectedStationSlam.x.toFixed(3) : '—' }}</span>
-                    <span>{{ selectedStationSlam ? selectedStationSlam.y.toFixed(3) : '—' }}</span>
+                    <el-input-number
+                      :model-value="slamEditable ? selectedStationSlam.x : null"
+                      size="small"
+                      :step="0.01"
+                      :precision="3"
+                      :disabled="!slamEditable"
+                      placeholder="—"
+                      controls-position="right"
+                      @change="(value) => applySlamEdit('x', value)"
+                    />
+                    <el-input-number
+                      :model-value="slamEditable ? selectedStationSlam.y : null"
+                      size="small"
+                      :step="0.01"
+                      :precision="3"
+                      :disabled="!slamEditable"
+                      placeholder="—"
+                      controls-position="right"
+                      @change="(value) => applySlamEdit('y', value)"
+                    />
                   </div>
+                  <small v-if="!slamEditable" class="slam-hint">尚未設定解析度與原點，無法使用 SLAM 座標；請先到地圖設定填寫。</small>
                   <template v-if="stationRequiresPeers(editType)">
                     <template v-if="stationAllowsGatewayFalse(editType)">
                     <label>可自由導航</label>
@@ -661,7 +687,7 @@ import MrmpPathOptionsForm from '@/components/MrmpMap/MrmpPathOptionsForm.vue'
 import MrmpMapSettingsForm from '@/components/MrmpMap/MrmpMapSettingsForm.vue'
 import MrmpVehicleControlCard from '@/components/MrmpMap/MrmpVehicleControlCard.vue'
 import MrmpCalibrationDialog from '@/components/MrmpMap/MrmpCalibrationDialog.vue'
-import { convertHeadingDeg, convertPixel } from '@/utils/mrmpCalibration.js'
+import { convertHeadingDeg, convertPixel, slamToPixel } from '@/utils/mrmpCalibration.js'
 import bus from '@/event-bus'
 import { AGVStatusStore } from '@/store'
 import { getV3ReturnPath } from '@/utils/homeRoute'
@@ -770,6 +796,8 @@ export default {
       defaultStationType: 'PASSNODE',
       defaultAreaType: 'RESTRICTED_AREA',
       defaultTheta: 0,
+      /** 選取模式下是否可用滑鼠拖曳站點；預設關閉，避免點擊時誤移。 */
+      allowStationDrag: false,
       imageWidth: 0,
       imageHeight: 0,
       hasImage: false,
@@ -791,6 +819,8 @@ export default {
       editTheta: 0,
       editX: 0,
       editY: 0,
+      /** 遞增時重建 SLAM 輸入框，讓未被接受的輸入還原成站點目前的座標。 */
+      slamInputKey: 0,
       editGateway: true,
       editPeers: [],
       applyingEdit: false,
@@ -919,11 +949,15 @@ export default {
       const slam = p ? this.pixelToSlam(p.x, p.y) : null
       return slam ? `(${slam.x.toFixed(2)}, ${slam.y.toFixed(2)})` : '—'
     },
-    /** 選取站點的 SLAM 座標（唯讀顯示）；無法換算時為 null。 */
+    /** 選取站點的 SLAM 座標（完整精度）；無法換算時為 null。 */
     selectedStationSlam() {
       if (this.selected?.kind !== 'station') return null
       const station = this.stations.find((s) => s.id === this.selected.id)
       return station ? this.pixelToSlam(station.node_x, station.node_y) : null
+    },
+    /** 圖資有設定解析度與原點才可輸入 SLAM 座標；頁面預設值換算出的位置不可信。 */
+    slamEditable() {
+      return this.calibrationDefined && this.selectedStationSlam !== null
     },
     mapDisplayName() {
       return this.mapName || this.mapId || '未命名地圖'
@@ -966,8 +1000,14 @@ export default {
     editTypeOptions() {
       return this.selected?.kind === 'station' ? this.stationTypes : this.areaTypes
     },
+    /** 只有選取站點且開啟拖曳時才可用滑鼠移動；區域的拖曳不會寫回資料，因此一律不開放。 */
+    stationDragActive() {
+      return this.mode === 'select' && this.allowStationDrag && this.selected?.kind === 'station'
+    },
     modeHint() {
-      if (this.mode === 'select') return '點選站點或區域編輯；可拖曳站點調整位置。'
+      if (this.mode === 'select') {
+        return this.allowStationDrag ? '點選站點或區域編輯；選取站點後可拖曳調整位置。' : '點選站點或區域編輯。'
+      }
       if (this.mode === 'station') return '在地圖上點一下放置站點。'
       if (this.mode === 'path') {
         if (this.pickingStart || !this.pathStart) return '點地圖設定起點（模擬用；導航需以車輛位置為起點）。'
@@ -1089,6 +1129,15 @@ export default {
     }
   },
   watch: {
+    /** 選取改變時重畫選取樣式；點擊空白處取消選取也要還原。 */
+    selected() {
+      this.stationSource?.changed()
+      this.areaSource?.changed()
+      this.peerLinkSource?.changed()
+    },
+    stationDragActive(active) {
+      this.translateInteraction?.setActive(active)
+    },
     vehiclePosePng() {
       this.renderVehicleOverlay()
     },
@@ -1183,10 +1232,24 @@ export default {
       this.$refs.pngInput?.click()
     },
     onMoreCommand(cmd) {
-      if (cmd === 'reload') this.reloadFromServer()
-      else if (cmd === 'import') this.$refs.jsonInput?.click()
+      if (cmd === 'import') this.$refs.jsonInput?.click()
       else if (cmd === 'download') this.downloadActiveMapJson()
       else if (cmd === 'clear') this.clearLocal()
+    },
+    /** 放棄頁面上的修改，重新載入上次儲存的圖資；有未儲存的修改時先確認。 */
+    async restoreLastSaved() {
+      if (this.dirty) {
+        try {
+          await ElMessageBox.confirm('所有未儲存的修改都會消失，且無法復原。確定還原至上次儲存的圖資？', '還原至上次儲存', {
+            type: 'warning',
+            confirmButtonText: '還原',
+            cancelButtonText: '取消'
+          })
+        } catch {
+          return
+        }
+      }
+      await this.reloadFromServer()
     },
     /**
      * 畫面顯示、輸入與匯入 JSON 的像素座標為左上原點（同 MRMP 規格）；編輯器內部、後端與 OL 仍是左下原點。
@@ -1346,24 +1409,39 @@ export default {
       if (type === 'SPEED_LIMIT_AREA') return 'rgba(180, 83, 9, 0.28)'
       return 'rgba(37, 99, 235, 0.28)'
     },
+    isStationSelected(id) {
+      return this.selected?.kind === 'station' && String(this.selected.id) === String(id)
+    },
+    /** 選取的站點：圓點大小不變，外圍加一圈同色細環，並移到其他站點之上。 */
     stationStyle(feature) {
-      const type = feature.get('type') || 'PASSNODE'
-      const selected = this.selected?.kind === 'station' && this.selected.id === feature.get('id')
-      const color = this.stationColor(type)
-      return new Style({
+      const color = this.stationColor(feature.get('type') || 'PASSNODE')
+      const selected = this.isStationSelected(feature.get('id'))
+      const zIndex = selected ? 1 : 0
+      const station = new Style({
         image: new CircleStyle({
-          radius: selected ? 9 : 7,
+          radius: 7,
           fill: new Fill({ color }),
           stroke: new Stroke({ color: '#fff', width: 2 })
         }),
         text: new Text({
           text: feature.get('name') || feature.get('id') || '',
-          offsetY: -16,
+          offsetY: selected ? -20 : -16,
           font: '12px Segoe UI, Microsoft JhengHei, sans-serif',
           fill: new Fill({ color: '#1a2330' }),
           stroke: new Stroke({ color: '#fff', width: 3 })
-        })
+        }),
+        zIndex
       })
+      if (!selected) return station
+      const ring = new Style({
+        image: new CircleStyle({
+          radius: 11,
+          fill: new Fill({ color: '#fff' }),
+          stroke: new Stroke({ color, width: 2 })
+        }),
+        zIndex
+      })
+      return [ring, station]
     },
     areaStyle(feature) {
       const type = feature.get('type') || 'RESTRICTED_AREA'
@@ -1388,17 +1466,16 @@ export default {
       this.peerLinkSource = new VectorSource()
       this.extentBorderSource = new VectorSource()
 
+      // 底圖外框：細實線加外陰影。畫在底圖之下，只露出外側一半，不遮住圖面邊緣的像素。
       const extentBorderLayer = new VectorLayer({
         source: this.extentBorderSource,
-        style: new Style({
-          fill: new Fill({ color: 'rgba(0, 0, 0, 0)' }),
-          stroke: new Stroke({
-            color: '#f59e0b',
-            width: 2,
-            lineDash: [8, 5]
-          })
-        }),
-        zIndex: 1.5
+        style: [
+          new Style({ stroke: new Stroke({ color: 'rgba(27, 36, 48, 0.04)', width: 20, lineJoin: 'round' }) }),
+          new Style({ stroke: new Stroke({ color: 'rgba(27, 36, 48, 0.05)', width: 13, lineJoin: 'round' }) }),
+          new Style({ stroke: new Stroke({ color: 'rgba(27, 36, 48, 0.07)', width: 7, lineJoin: 'round' }) }),
+          new Style({ stroke: new Stroke({ color: '#7c8a99', width: 2.5, lineJoin: 'miter' }) })
+        ],
+        zIndex: 0.5
       })
       const stationLayer = new VectorLayer({
         source: this.stationSource,
@@ -1477,12 +1554,21 @@ export default {
       })
 
       this.translateInteraction = new Translate({
-        features: this.selectInteraction.getFeatures(),
-        layers: [stationLayer]
+        features: this.selectInteraction.getFeatures()
+      })
+      this.translateInteraction.setActive(this.stationDragActive)
+      // 單純點擊也會觸發 translateend，要有實際移動才寫回座標並標記未儲存。
+      let stationMoved = false
+      this.translateInteraction.on('translatestart', () => {
+        stationMoved = false
       })
       // 拖曳站點時前置點連線跟著移動。
-      this.translateInteraction.on('translating', () => this.refreshPeerLinks())
+      this.translateInteraction.on('translating', () => {
+        stationMoved = true
+        this.refreshPeerLinks()
+      })
       this.translateInteraction.on('translateend', (evt) => {
+        if (!stationMoved) return
         evt.features.forEach((feature) => {
           if (feature.get('kind') !== 'station') return
           const id = feature.get('id')
@@ -1610,7 +1696,7 @@ export default {
 
       const selecting = id === 'select'
       this.selectInteraction?.setActive(selecting)
-      this.translateInteraction?.setActive(selecting)
+      this.translateInteraction?.setActive(this.stationDragActive)
 
       if (id === 'path') this.enterPathMode()
 
@@ -1809,16 +1895,21 @@ export default {
       const dy = b[1] - a[1]
       const length = Math.hypot(dx, dy)
       if (!length) return null
-      const STATION_GAP_PX = 11 // 站點圓點半徑（選取時 9）＋白邊 2
+      const STATION_GAP_PX = 11 // 站點圓點半徑 7＋白邊與間隙
+      const SELECTED_STATION_GAP_PX = 14 // 選取時讓開外環
       const ARROW_RADIUS_PX = 6
+      const stationGap = (id) => (this.isStationSelected(id) ? SELECTED_STATION_GAP_PX : STATION_GAP_PX)
+      const startGap = stationGap(feature.get('from'))
+      const endGap = stationGap(feature.get('to'))
       const color = '#6b7280'
       const ux = dx / length
       const uy = dy / length
-      const gap = Math.min(STATION_GAP_PX * resolution, length * 0.3)
-      const arrowOffset = Math.min((STATION_GAP_PX + ARROW_RADIUS_PX) * resolution, length * 0.45)
       const bidirectional = feature.get('bidirectional')
-      const start = bidirectional ? [a[0] + ux * arrowOffset, a[1] + uy * arrowOffset] : [a[0] + ux * gap, a[1] + uy * gap]
-      const end = [b[0] - ux * arrowOffset, b[1] - uy * arrowOffset]
+      const arrowOffset = (gapPx) => Math.min((gapPx + ARROW_RADIUS_PX) * resolution, length * 0.45)
+      const startOffset = bidirectional ? arrowOffset(startGap) : Math.min(startGap * resolution, length * 0.3)
+      const endOffset = arrowOffset(endGap)
+      const start = [a[0] + ux * startOffset, a[1] + uy * startOffset]
+      const end = [b[0] - ux * endOffset, b[1] - uy * endOffset]
       // OL 的 rotation 以「上方」為 0、順時針為正。
       const arrow = (point, rotation) =>
         new Style({
@@ -1955,6 +2046,36 @@ export default {
         this.selected.id = id
         this.markDirty()
         this.refreshAreaFeatures()
+      }
+    },
+    /**
+     * 以 SLAM 座標（公尺）移動選取的站點：換算成像素後走 applyEditLive。
+     * 原點有旋轉時單改一軸也會同時影響像素 X、Y，因此兩軸一起換算；未修改的軸用完整精度的值。
+     */
+    applySlamEdit(axis, value) {
+      if (!this.slamEditable) return
+      if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+        this.slamInputKey += 1
+        return
+      }
+      const station = this.stations.find((s) => s.id === this.selected.id)
+      const target = { ...this.selectedStationSlam, [axis]: Number(value) }
+      const pixel = slamToPixel(this.editorCalibration, target.x, target.y)
+      this.editX = Math.round(pixel.x * 1e6) / 1e6
+      this.editY = this.flipY(pixel.y)
+      this.applyEditLive()
+
+      // 編號空白或重複時 applyEditLive 不會套用，座標欄位要還原。
+      if (station.node_x !== this.editX || station.node_y !== this.flipY(this.editY)) {
+        this.editX = station.node_x
+        this.editY = this.flipY(station.node_y)
+        this.slamInputKey += 1
+        return
+      }
+      const outside =
+        station.node_x < 0 || station.node_y < 0 || station.node_x >= this.imageWidth || station.node_y >= this.imageHeight
+      if (this.hasImage && outside) {
+        this.notify(`站點 ${station.id} 的 SLAM 座標超出底圖範圍，請確認座標或解析度與原點。`, 'warning')
       }
     },
     async deleteSelected() {
@@ -3530,6 +3651,11 @@ export default {
   }
 }
 
+.drag-toggle {
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .tool-select {
   width: 130px;
 }
@@ -3784,13 +3910,11 @@ export default {
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
-.slam-readonly {
-  color: var(--ink);
+.slam-hint {
+  grid-column: 1 / -1;
+  color: var(--muted);
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 24px;
-  text-align: center;
-  user-select: text;
+  line-height: 1.45;
 }
 
 .item-list {
